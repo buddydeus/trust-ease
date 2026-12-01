@@ -1,40 +1,42 @@
-import { fireEvent, render, screen } from '../../support/render-app';
-import { waitFor } from '../../support/render-app';
-
-jest.mock('expo-router', () => ({
-  router: {
-    push: jest.fn()
-  }
-}));
-
-jest.mock('expo-document-picker', () => ({
-  getDocumentAsync: jest.fn()
-}));
-
-jest.mock('expo-file-system/legacy', () => ({
-  documentDirectory: 'file://documents/',
-  readAsStringAsync: jest.fn(),
-  writeAsStringAsync: jest.fn()
-}));
-
-jest.mock('expo-sharing', () => ({
-  isAvailableAsync: jest.fn(async () => false),
-  shareAsync: jest.fn()
-}));
-
-import { router } from 'expo-router';
-
+import '../../store/trust/backupWebBackend';
+import { fireEvent, render, screen, waitFor } from '../../support/render-app';
 import MyRoute from '../../../src/app/(tabs)/my';
 import zhCN from '../../../src/locals/zh-CN.json';
 import { MyScreen } from '../../../src/pages/my/MyScreen';
-import {
-  clearTrustDataSnapshot,
-  loadTrustDataSnapshot,
-  serializeLocalTrustBackup
-} from '../../../src/store/trust';
+import { createDefaultTrustDataSnapshot } from '../../../src/store/trust/defaults';
+import type { ITrustDataSnapshot } from '../../../src/store/trust/types';
+import type { IPlanState } from '../../../src/store/trust/repository';
 
-import type { ITrustDataSnapshot } from '../../../src/store/trust';
-
+jest.mock('expo-router', () => ({
+  useFocusEffect: (cb: () => void) => require('react').useEffect(cb, [cb])
+}));
+jest.mock('expo-document-picker', () => ({ getDocumentAsync: jest.fn() }));
+jest.mock('expo-file-system/legacy', () => ({}));
+jest.mock('expo-sharing', () => ({}));
+jest.mock('../../../src/store/trust/repository', () => ({
+  PlanRevisionConflictError: class PlanRevisionConflictError extends Error {},
+  readPlan: async () => mockPlan,
+  changePlan: async (
+    mutate: (s: IPlanState) => IPlanState,
+    revision: number
+  ) => {
+    if (mockPlan.revision !== revision)
+      throw new (require('../../../src/store/trust/repository').PlanRevisionConflictError)();
+    if (mockFailSave) throw Error();
+    mockPlan = { ...mutate(mockPlan), revision: revision + 1 };
+    return mockPlan;
+  }
+}));
+let mockPlan: IPlanState;
+let mockFailSave = false;
+beforeEach(() => {
+  mockPlan = {
+    device: { hasSeenWelcome: true, lastReportedAt: null, anchorDay: null },
+    revision: 1,
+    snapshot: createDefaultTrustDataSnapshot()
+  };
+  mockFailSave = false;
+});
 const createBackupSnapshot = (): ITrustDataSnapshot => ({
   schemaVersion: 1,
   items: [
@@ -69,80 +71,6 @@ const createBackupSnapshot = (): ITrustDataSnapshot => ({
     updatedAt: '2026-06-05T12:00:00.000Z'
   },
   updatedAt: '2026-06-05T12:00:00.000Z'
-});
-
-beforeEach(async () => {
-  await clearTrustDataSnapshot();
-  (router.push as jest.Mock).mockClear();
-});
-
-test('renders the calm my page with trigger-state and identity sections', () => {
-  render(<MyScreen />);
-
-  expect(screen.getByTestId('my-screen-scroll')).toBeTruthy();
-  expect(screen.getByText(zhCN['my.title'])).toBeTruthy();
-  expect(screen.getByText(zhCN['my.triggerStateTitle'])).toBeTruthy();
-  expect(screen.getByText(zhCN['my.helpersTitle'])).toBeTruthy();
-  expect(screen.getByText(zhCN['my.identityTitle'])).toBeTruthy();
-  expect(screen.getByText(zhCN['my.backupTitle'])).toBeTruthy();
-});
-
-test('renders backup preview and explicit import actions from props', () => {
-  const onExportBackup = jest.fn();
-  const onImportBackup = jest.fn();
-  const onConfirmBackupImport = jest.fn();
-  const onCancelBackupImport = jest.fn();
-
-  render(
-    <MyScreen
-      backupPreview={{
-        exportedAt: '2026-06-05T12:00:00.000Z',
-        activeItemCount: 1,
-        archivedItemCount: 1,
-        activeHelperCount: 2,
-        archivedHelperCount: 0,
-        missingStateEnabled: true,
-        simulationEnabled: false,
-        willReplaceCurrentData: true
-      }}
-      backupStatusMessage="Backup is ready to review"
-      onExportBackup={onExportBackup}
-      onImportBackup={onImportBackup}
-      onConfirmBackupImport={onConfirmBackupImport}
-      onCancelBackupImport={onCancelBackupImport}
-    />
-  );
-
-  expect(screen.getByText(zhCN['my.backupTitle'])).toBeTruthy();
-  expect(screen.getByText(zhCN['my.backupLocalOnlyNotice'])).toBeTruthy();
-  expect(screen.getByText('Backup is ready to review')).toBeTruthy();
-  expect(screen.getByText(zhCN['my.backupPreviewTitle'])).toBeTruthy();
-  expect(screen.getByText('1 / 1')).toBeTruthy();
-  expect(screen.getByText('2 / 0')).toBeTruthy();
-  expect(screen.getByText(zhCN['my.backupReplaceWarning'])).toBeTruthy();
-  expect(screen.queryByText(/cloud restore/i)).toBeNull();
-  expect(screen.queryByText(/account recovery/i)).toBeNull();
-  expect(screen.queryByText(/legal authority/i)).toBeNull();
-  expect(screen.queryByText(/automatic delivery/i)).toBeNull();
-  expect(screen.queryByText(/encryption/i)).toBeNull();
-
-  fireEvent.press(
-    screen.getByRole('button', { name: zhCN['my.backupExportAction'] })
-  );
-  fireEvent.press(
-    screen.getByRole('button', { name: zhCN['my.backupImportAction'] })
-  );
-  fireEvent.press(
-    screen.getByRole('button', { name: zhCN['my.backupConfirmImport'] })
-  );
-  fireEvent.press(
-    screen.getByRole('button', { name: zhCN['my.backupCancelImport'] })
-  );
-
-  expect(onExportBackup).toHaveBeenCalledTimes(1);
-  expect(onImportBackup).toHaveBeenCalledTimes(1);
-  expect(onConfirmBackupImport).toHaveBeenCalledTimes(1);
-  expect(onCancelBackupImport).toHaveBeenCalledTimes(1);
 });
 
 test('renders and switches runtime skin options from the my page dropdown', () => {
@@ -328,95 +256,149 @@ test('renders remote QA failed package state through status props', () => {
   ).toBeGreaterThan(0);
 });
 
-test('my route opens the trigger-state settings page', () => {
-  const pushMock = router.push as jest.Mock;
-  pushMock.mockClear();
-
-  render(<MyRoute />);
-
-  fireEvent.press(
-    screen.getByRole('button', { name: zhCN['my.openTriggerState'] })
-  );
-
-  expect(pushMock).toHaveBeenCalledWith('/my/trigger-state');
-});
-
-test('my route opens local helper management', () => {
-  const pushMock = router.push as jest.Mock;
-  pushMock.mockClear();
-
-  render(<MyRoute />);
-
-  fireEvent.press(screen.getByRole('button', { name: zhCN['my.openHelpers'] }));
-
-  expect(pushMock).toHaveBeenCalledWith('/helpers');
-});
-
-test('my route exports current trust data through backup adapter', async () => {
-  const written = jest.fn(async () => ({
-    ok: true as const,
-    uri: 'file://backup.json'
-  }));
-
+const selectedFile = () =>
+  JSON.stringify({
+    product: 'trust-ease',
+    backupSchemaVersion: 1,
+    trustDataSchemaVersion: 1,
+    exportedAt: '2026-06-05T12:00:00.000Z',
+    snapshot: createBackupSnapshot()
+  });
+const showImport = async () => {
   render(
     <MyRoute
       backupFileAdapter={{
-        writeBackup: written,
-        readBackup: async () => ({
-          ok: false,
-          reason: 'cancelled'
-        })
+        writeBackup: async () => ({ ok: false, reason: 'write-failed' }),
+        readBackup: async () => ({ ok: true, content: selectedFile() })
       }}
     />
   );
-
-  fireEvent.press(
-    screen.getByRole('button', { name: zhCN['my.backupExportAction'] })
-  );
-
-  await waitFor(() => {
-    expect(written).toHaveBeenCalledTimes(1);
-  });
-  expect(written.mock.calls[0][0].content).toContain('"product": "trust-ease"');
-  expect(screen.getByText(zhCN['my.backupStatusExported'])).toBeTruthy();
-});
-
-test('my route previews import without writing until confirmation', async () => {
-  const importedSnapshot = createBackupSnapshot();
-  const backupContent = serializeLocalTrustBackup(importedSnapshot, {
-    exportedAt: '2026-06-05T12:00:00.000Z'
-  });
-
-  render(
-    <MyRoute
-      backupFileAdapter={{
-        writeBackup: async () => ({
-          ok: false,
-          reason: 'write-failed'
-        }),
-        readBackup: async () => ({
-          ok: true,
-          content: backupContent
-        })
-      }}
-    />
-  );
-
   fireEvent.press(
     screen.getByRole('button', { name: zhCN['my.backupImportAction'] })
   );
-
-  await waitFor(() => {
-    expect(screen.getByText(zhCN['my.backupPreviewTitle'])).toBeTruthy();
-  });
-  expect((await loadTrustDataSnapshot()).items).toEqual([]);
-
+  await waitFor(() =>
+    expect(screen.getByText(zhCN['my.backupPreviewTitle'])).toBeTruthy()
+  );
+};
+const confirm = () =>
   fireEvent.press(
     screen.getByRole('button', { name: zhCN['my.backupConfirmImport'] })
   );
-
-  await waitFor(async () => {
-    expect((await loadTrustDataSnapshot()).items).toHaveLength(1);
-  });
-  expect(screen.getByText(zhCN['my.backupStatusImported'])).toBeTruthy();
+test('legacy file previews without password or mutation; cancelling keeps the previous plan', async () => {
+  await showImport();
+  expect(screen.getAllByText('1 / 0').length).toBe(2);
+  expect(screen.queryByLabelText(zhCN['backup.passphrase'])).toBeNull();
+  expect(mockPlan.snapshot.items).toHaveLength(0);
+  fireEvent.press(
+    screen.getByRole('button', { name: zhCN['my.backupCancelImport'] })
+  );
+  expect(screen.queryByText(zhCN['my.backupPreviewTitle'])).toBeNull();
+  expect(mockPlan.revision).toBe(1);
 });
+test('stale import shows refreshed timing summary and requires another confirmation', async () => {
+  await showImport();
+  mockPlan = { ...mockPlan, revision: 2 };
+  confirm();
+  await waitFor(() =>
+    expect(screen.getByText(zhCN['backup.changed'])).toBeTruthy()
+  );
+  expect(mockPlan.snapshot.items).toHaveLength(0);
+  confirm();
+  await waitFor(() =>
+    expect(screen.getByText(zhCN['my.backupStatusImported'])).toBeTruthy()
+  );
+  expect(mockPlan.snapshot.items[0].id).toBe('backup-item');
+  expect(mockPlan.device.lastReportedAt).toBeNull();
+});
+test('failed import keeps the verified preview and previous data', async () => {
+  await showImport();
+  mockFailSave = true;
+  confirm();
+  await waitFor(() =>
+    expect(screen.getByText(zhCN['my.backupErrorSaveFailed'])).toBeTruthy()
+  );
+  expect(screen.getByText(zhCN['my.backupPreviewTitle'])).toBeTruthy();
+  expect(mockPlan.revision).toBe(1);
+});
+test('export requires a matching passphrase and confirmation before writing a file', () => {
+  const writer = jest.fn();
+  render(
+    <MyRoute
+      backupFileAdapter={{
+        writeBackup: writer,
+        readBackup: async () => ({ ok: false, reason: 'cancelled' })
+      }}
+    />
+  );
+  fireEvent.press(
+    screen.getByRole('button', { name: zhCN['my.backupExportAction'] })
+  );
+  fireEvent.changeText(
+    screen.getByLabelText(zhCN['backup.passphrase']),
+    'first'
+  );
+  fireEvent.changeText(
+    screen.getByLabelText(zhCN['backup.repeat']),
+    'different'
+  );
+  fireEvent.press(screen.getByRole('button', { name: zhCN['backup.encrypt'] }));
+  expect(writer).not.toHaveBeenCalled();
+  expect(screen.getByText(zhCN['backup.mismatch'])).toBeTruthy();
+});
+
+test('exports and unlocks an encrypted plan through the settings UI, then imports only on confirmation', async () => {
+  mockPlan = { ...mockPlan, snapshot: createBackupSnapshot() };
+  let file = '';
+  render(
+    <MyRoute
+      backupFileAdapter={{
+        writeBackup: async ({ content }) => {
+          file = content;
+          return { ok: true, uri: 'file:///backup.json' };
+        },
+        readBackup: async () => ({ ok: true, content: file })
+      }}
+    />
+  );
+  const press = (label: keyof typeof zhCN) =>
+    fireEvent.press(screen.getByRole('button', { name: zhCN[label] }));
+  press('my.backupExportAction');
+  fireEvent.changeText(
+    screen.getByLabelText(zhCN['backup.passphrase']),
+    ' 夏天的树 '
+  );
+  fireEvent.changeText(
+    screen.getByLabelText(zhCN['backup.repeat']),
+    ' 夏天的树 '
+  );
+  press('backup.encrypt');
+  await screen.findByText(
+    zhCN['my.backupStatusExported'],
+    {},
+    { timeout: 60000 }
+  );
+  expect(JSON.parse(file).backupSchemaVersion).toBe(2);
+  expect(file).not.toContain('Backup helper');
+  mockPlan = {
+    ...mockPlan,
+    revision: 2,
+    snapshot: createDefaultTrustDataSnapshot()
+  };
+  press('my.backupImportAction');
+  await screen.findByText(zhCN['backup.unlockHelp']);
+  expect(screen.queryByText(zhCN['my.backupPreviewTitle'])).toBeNull();
+  fireEvent.changeText(
+    screen.getByLabelText(zhCN['backup.passphrase']),
+    ' 夏天的树 '
+  );
+  press('backup.unlock');
+  await screen.findByText(
+    zhCN['my.backupPreviewTitle'],
+    {},
+    { timeout: 60000 }
+  );
+  expect(mockPlan.snapshot.items).toHaveLength(0);
+  press('my.backupConfirmImport');
+  await screen.findByText(zhCN['my.backupStatusImported']);
+  expect(mockPlan.snapshot.items.map(item => item.id)).toEqual(['backup-item']);
+}, 120000);

@@ -1,20 +1,23 @@
 # Trust Ease
 
-`Trust Ease` 是一个基于 Expo Router 的移动端原型项目，当前聚焦“安心 App”的界面实现、国际化预览，以及受控皮肤运行时的基础设施。
+Trust Ease 是一款在本机维护个人预案的移动应用。本人可以留下事项的处理指引和文件线索，为每条事项指定联系人，并按自己确认的周期报平安。演练展示联系人会看到的事项，全程在本机预览。
 
-## 当前重点
+```text
+首次开始设置 → 正式报平安 → 首页
+首页 → 到期提醒、主动申报、待补事项
+预案 → 事项与联系人 → 确认规则 → 查看准备状态 → 按联系人演练
+我的 → 语言、皮肤、口令备份与恢复
+```
 
-- 移动端页面实现：`welcome`、`home`、`items`、`report`、`my`、`trigger-state`、`new-item`
-- 国际化：当前支持 `zh-CN`、`zh-TW`、`en-US`
-- 皮肤运行时 v1：先以内置 `skin-001 / 海盐蓝绿` 驱动语义配色与页面布局配置
-- 缩略图导出：批量生成多语言手机界面 PNG 预览
-- 首次安装第一次打开时会先进入 `welcome`
-- 点击 `开始设置` 会直接完成一次正式申报并进入 `home`
+业务数据保存在 Expo SQLite。首次升级会校验并搬迁旧版 AsyncStorage 数据。新备份使用口令加密，支持预览和恢复 v1 明文备份；最近一次真实申报留在当前设备。提醒须本人明确启用，范围限于 App 内。
+
+iOS 与 Android 自有构建通过本地 Expo 模块调用系统口令派生。Expo Go 和 Web 使用兼容的 JavaScript 实现；两者生成的 v2 文件可互通。验证原生性能请使用 `pnpm build:ios` 或 `pnpm build:android` 生成含该模块的构建。
 
 ## 核心规格
 
 当前项目需求、技术方案与设计需求集中维护在 [docs/spec](./docs/spec/)：
 
+- [本期确认需求](./docs/TK-20261201-trust-ease-refactor/requirement.md) · [SQLite 与备份协议](./docs/TK-20261201-trust-ease-refactor/proposal.md) · [验收记录](./docs/TK-20261201-trust-ease-refactor/verification.md)
 - [项目需求](./docs/spec/project-requirements.md)
 - [项目技术方案](./docs/spec/technical-solution.md)
 - [项目设计需求](./docs/spec/design-requirements.md)
@@ -29,12 +32,7 @@ corepack pnpm install --frozen-lockfile
 ```
 
 如果本机没有启用 Corepack，也可以使用全局安装的同版本 pnpm 执行相同命令。
-仓库默认 registry 使用官方 npm registry。若本地网络需要镜像，请用命令行
-临时覆盖，不要把镜像地址写回仓库配置：
-
-```bash
-pnpm --config.registry=https://registry.npmmirror.com install
-```
+本机如有 registry 要求，可用 `--config.registry` 临时覆盖。仓储测试使用 Node 内置 SQLite，请使用 Node 22.13 或以上版本。
 
 ## 常用命令
 
@@ -111,13 +109,7 @@ IOS_SIMULATOR_UDID=<udid> pnpm ios:sim
 
 运行 `pnpm thumbs` 会执行 [scripts/capture_runtime_thumbs.js](./scripts/capture_runtime_thumbs.js)，先执行 Expo Web 真实导出，再用 Playwright Chromium 渲染导出的 App bundle，按真实路由与真实国际化配置逐页截图，并把 PNG 输出到项目根目录的 `thumbs/`。
 
-`pnpm thumbs` 不使用 `scripts/render_current_app_screens.py`，也不调用手工绘制函数。它的输入必须是 Expo 导出的真实 App 页面内容；如果当前环境无法运行 Playwright 浏览器渲染，命令应失败，而不是退回到设计预览图。
-
-脚本现在会输出：
-
-- 当前阶段：开始导出、清理目录、切换到哪个语言
-- 当前文件：例如 `thumbs/zh-CN/home.png` 或 `designs/zh-CN/home.png`
-- 最终汇总：总导出数量和耗时
+截图服务在本机随机端口提供同源 worker 与 SQLite WASM。脚本等待数据库可用并核对路由和语言，使用独立浏览器数据确认规则、走完演练并检查联系人对应的指引。三语截图位于 `thumbs/<locale>/`。浏览器和 SQLite 启动失败会使验证失败。
 
 ### `pnpm skin:package`
 
@@ -171,55 +163,6 @@ source adapter 与 downloader 验证 ready promotion 和可恢复失败。这个
 - 功能版本取自 app semver 的 `major.minor`
 - 只有完整下载并通过校验的皮肤包才允许切换
 
-目前已落地的基础文件包括：
+内置清单位于 [skins/skin-001/manifest.json](./skins/skin-001/manifest.json)。下载资源写入设备的 `documentDirectory/skins/`，经 staging、资源和整包哈希及兼容性验证后可用。启动时恢复已选的 ready 皮肤，失败则回退至最近可用的皮肤，最后使用内置皮肤。
 
-- [src/skin/types.ts](./src/skin/types.ts)
-- [src/skin/featureVersion.ts](./src/skin/featureVersion.ts)
-- [src/skin/compatibility.ts](./src/skin/compatibility.ts)
-- [src/skin/manifest.ts](./src/skin/manifest.ts)
-- [src/skin/registry.ts](./src/skin/registry.ts)
-- [skins/skin-001/manifest.json](./skins/skin-001/manifest.json)
-- [src/skin/paths.ts](./src/skin/paths.ts)
-- [src/skin/packageValidation.ts](./src/skin/packageValidation.ts)
-- [src/skin/packageHash.ts](./src/skin/packageHash.ts)
-- [src/skin/publishingTool.ts](./src/skin/publishingTool.ts)
-- [src/skin/downloader.ts](./src/skin/downloader.ts)
-- [src/skin/initStateMachine.ts](./src/skin/initStateMachine.ts)
-- [src/skin/runtime.ts](./src/skin/runtime.ts)
-- [src/skin/storage.ts](./src/skin/storage.ts)
-
-`skin-001` 当前已经从 TS 对象迁移为项目根 `skins/skin-001/manifest.json`。这个目录是构建期 bundled skin 源，不是移动端运行时可读写目录。
-
-真实 App 运行时下载的 skin 包应写入 Expo FileSystem 的 `documentDirectory/skins/`。项目根 `skins/` 不能作为移动端运行时读写目录使用；后续下载到本地的 skin 包应复用同一套 `manifest.json` 解析与兼容性检查入口。
-
-下载皮肤包会先进入运行时 staging 目录，只有 manifest、资源 hash、package hash 和 featureVersion 兼容性全部通过后才会进入 ready 状态。启动时会优先恢复已 ready 的选中皮肤；失败、缺失或不兼容时回退到最近 ready 皮肤，最终兜底为内置 `skin-001`。
-
-远程 skin source adapter 只负责拉取远程 manifest 与声明的静态资源，并把它们写入
-`documentDirectory/skins/` 下的 staging 目录；它不会执行远程 React 组件、远程
-JavaScript 或插件代码。远程包仍必须经过现有 staging、manifest 解析、资源 hash、
-package hash、featureVersion 兼容性和 promotion 流程后才能 ready。
-
-本地发布或 QA 皮肤包可先用 `pnpm skin:package -- check <skin-dir>` 校验；需要更新
-manifest 中资源 hash 与 canonical package hash 时，使用
-`pnpm skin:package -- update <skin-dir>`。
-
-远程下载链路的内部 QA 可运行 `pnpm skin:qa:remote`，该命令使用临时 fixture、依赖注入的
-remote fetch 和现有 downloader，不执行远程组件或远程 JavaScript。
-`SkinRuntime` 当前对外暴露只读快照，避免 UI 层误改运行时对象后污染全局状态。
-
-## 测试
-
-皮肤运行时相关测试位于：
-
-- [tests/skin/feature-version.test.ts](./tests/skin/feature-version.test.ts)
-- [tests/skin/compatibility.test.ts](./tests/skin/compatibility.test.ts)
-- [tests/skin/runtime.test.ts](./tests/skin/runtime.test.ts)
-- [tests/skin/storage.test.ts](./tests/skin/storage.test.ts)
-- [tests/skin/init-state-machine.test.ts](./tests/skin/init-state-machine.test.ts)
-- [tests/skin/package-validation.test.ts](./tests/skin/package-validation.test.ts)
-- [tests/skin/package-hash.test.ts](./tests/skin/package-hash.test.ts)
-- [tests/skin/publishing-tool.test.ts](./tests/skin/publishing-tool.test.ts)
-- [tests/skin/downloader.test.ts](./tests/skin/downloader.test.ts)
-- [tests/skin/remote-download-qa.test.ts](./tests/skin/remote-download-qa.test.ts)
-
-如果继续推进皮肤初始化、下载和页面接入，建议优先沿用现有的 `tests/skin/*` 分层方式补测试。
+业务仓储、迁移和备份测试见 [tests/store/trust](./tests/store/trust/)，皮肤运行时和离线下载 fixture 测试见 [tests/skin](./tests/skin/)。

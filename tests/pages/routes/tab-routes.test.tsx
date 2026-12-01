@@ -1,6 +1,7 @@
 import { render, screen } from '../../support/render-app';
 
 jest.mock('expo-router', () => ({
+  useFocusEffect: () => {},
   Tabs: (() => {
     const React = require('react');
     const { Text, View } = require('react-native');
@@ -67,14 +68,16 @@ import HomeRoute from '../../../src/app/(tabs)/home';
 import ItemsRoute from '../../../src/app/(tabs)/items';
 import MyRoute from '../../../src/app/(tabs)/my';
 import TabsLayout from '../../../src/app/(tabs)/_layout';
+import { readPlan } from '../../../src/store/trust/repository';
 import zhCN from '../../../src/locals/zh-CN.json';
 
 test('tab routes render their redesigned feature screens', async () => {
+  await readPlan();
   render(<HomeRoute />);
   expect(screen.getByText(zhCN['home.statusLabel'])).toBeTruthy();
-  expect(
-    screen.getAllByText(zhCN['home.dailyStatus.pending']).length
-  ).toBeGreaterThan(0);
+  expect(screen.getAllByText(zhCN['schedule.paused']).length).toBeGreaterThan(
+    0
+  );
   expect(await screen.findByText(zhCN['home.readiness.heading'])).toBeTruthy();
 
   render(<ItemsRoute />);

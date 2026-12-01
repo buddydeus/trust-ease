@@ -1,19 +1,8 @@
-import { Pressable, ScrollView, View } from 'react-native';
+import { Pressable, ScrollView, TextInput, View } from 'react-native';
 
 import styled from 'styled-components/native';
 
-import { AppCard, AppText } from '../../components';
-import { CardTitleText } from '../../theme';
-
-export const StatusHighlightCard = styled(AppCard)`
-  margin-top: 18px;
-  background-color: ${p => p.theme.color.accentSoft};
-`;
-
-export const StatusValueLine = styled(CardTitleText)`
-  margin-top: 8px;
-`;
-
+import { AppText } from '../../components';
 export const MyScreenCardStack = styled(View)`
   margin-top: 14px;
   gap: 10px;
@@ -96,7 +85,9 @@ export const BackupActionRow = styled(View)`
   gap: 10px;
 `;
 
-export const BackupActionButton = styled(Pressable)<{ $variant?: 'secondary' }>`
+export const BackupActionButton = styled(Pressable)<{
+  $variant?: 'primary' | 'secondary';
+}>`
   min-height: 44px;
   flex: 1;
   align-items: center;
@@ -109,7 +100,9 @@ export const BackupActionButton = styled(Pressable)<{ $variant?: 'secondary' }>`
     $variant === 'secondary' ? theme.color.card : theme.color.accent};
 `;
 
-export const BackupActionLabel = styled(AppText)<{ $variant?: 'secondary' }>`
+export const BackupActionLabel = styled(AppText)<{
+  $variant?: 'primary' | 'secondary';
+}>`
   font-size: 13px;
   font-weight: 700;
   color: ${({ $variant, theme }) =>
@@ -142,4 +135,13 @@ export const BackupPreviewValue = styled(AppText)`
   font-size: 12px;
   font-weight: 600;
   text-align: right;
+`;
+
+export const BackupPassphrase = styled(TextInput)`
+  min-height: 44px;
+  border-width: 1px;
+  border-color: ${p => p.theme.color.border};
+  border-radius: 10px;
+  padding-horizontal: 12px;
+  color: ${p => p.theme.color.foreground};
 `;

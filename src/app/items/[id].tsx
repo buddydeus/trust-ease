@@ -1,134 +1,88 @@
 import { router, useLocalSearchParams } from 'expo-router';
 
-import { memo, useEffect, useState } from 'react';
+import { memo, useState } from 'react';
 
+import { returnFromPlanScreen } from '../../appSupport/returnFromPlanScreen';
+import { AppScreen, AppText, BackButton } from '../../components';
 import { useI18n } from '../../i18n';
 import {
   ItemFormScreen,
   type IItemFormValues
 } from '../../pages/items/ItemFormScreen';
+import { updateTrustItem } from '../../store/trust/items';
 import {
-  type ITrustDataSnapshot,
-  getActiveTrustedHelpers,
-  loadTrustDataSnapshot,
-  saveTrustDataSnapshot,
-  updateTrustItem
-} from '../../store/trust';
+  changePlan,
+  usePlanState,
+  type IPlanState
+} from '../../store/trust/repository';
+import { getActiveTrustedHelpers } from '../../store/trust/selectors';
 
-/** 由 Expo Router 注入的编辑事项路由参数。 */
-export interface IEditItemRouteParams {
-  id?: string | string[];
+interface IEditItemProps {
+  id: string;
+  plan: IPlanState;
 }
 
-/** 预留给未来由父级路由注入的编辑事项参数。 */
-export interface IEditItemRouteProps {}
-
-const resolveRouteItemId = (params: IEditItemRouteParams): string | null => {
-  if (Array.isArray(params.id)) {
-    return params.id[0] ?? null;
-  }
-
-  return params.id ?? null;
-};
-
-/**
- * 编辑本地事项路由：读取本地 snapshot 预填表单，并把保存动作写回同一条事项。
- *
- * @returns 已 memo 的编辑事项路由元素。
- */
-const EditItemRoute = memo<IEditItemRouteProps>(() => {
+const EditItem = memo<IEditItemProps>(({ id, plan }) => {
   const { getMessage } = useI18n();
-  const params = useLocalSearchParams();
-  const itemId = resolveRouteItemId({ id: params.id });
-  const [snapshot, setSnapshot] = useState<ITrustDataSnapshot | null>(null);
-
-  const copy = {
-    title: getMessage('itemForm.title'),
-    typeLabel: getMessage('itemForm.typeLabel'),
-    titleLabel: getMessage('itemForm.titleLabel'),
-    titlePlaceholder: getMessage('itemForm.titlePlaceholder'),
-    summaryLabel: getMessage('itemForm.summaryLabel'),
-    summaryPlaceholder: getMessage('itemForm.summaryPlaceholder'),
-    onlineSummaryLabel: getMessage('itemForm.onlineSummaryLabel'),
-    onlineSummaryPlaceholder: getMessage('itemForm.onlineSummaryPlaceholder'),
-    offlineTitle: getMessage('itemForm.offlineTitle'),
-    offlineSummary: getMessage('itemForm.offlineSummary'),
-    onlineTitle: getMessage('itemForm.onlineTitle'),
-    onlineSummary: getMessage('itemForm.onlineSummary'),
-    stepLabel: getMessage('itemForm.stepLabel'),
-    stepValue: getMessage('itemForm.stepValue'),
-    helperSectionLabel: getMessage('itemForm.helperSectionLabel'),
-    onlineHelperSectionLabel: getMessage('itemForm.onlineHelperSectionLabel'),
-    helperEmptyText: getMessage('itemForm.helperEmptyText'),
-    addHelperAction: getMessage('itemForm.addHelperAction'),
-    onlineTemplateTitle: getMessage('itemForm.onlineTemplateTitle'),
-    onlineTemplateBody: getMessage('itemForm.onlineTemplateBody'),
-    saveAction: getMessage('itemForm.saveAction'),
-    titleRequired: getMessage('itemForm.titleRequired')
-  };
-
-  useEffect(() => {
-    let mounted = true;
-
-    loadTrustDataSnapshot().then(loadedSnapshot => {
-      if (mounted) {
-        setSnapshot(loadedSnapshot);
+  const current = plan.snapshot.items.find(
+    record => record.id === id && record.status === 'active'
+  );
+  const [original, setOriginal] = useState(current);
+  const [formVersion, setFormVersion] = useState(0);
+  if (!original)
+    return (
+      <AppScreen>
+        <BackButton onPress={() => returnFromPlanScreen('/items')} />
+        <AppText>{getMessage('plan.itemUnavailable')}</AppText>
+      </AppScreen>
+    );
+  const save = async (values: IItemFormValues) => {
+    await changePlan(current => {
+      const latest = current.snapshot.items.find(
+        entry => entry.id === original.id
+      );
+      if (
+        !latest ||
+        latest.status !== 'active' ||
+        JSON.stringify(latest) !== JSON.stringify(original)
+      ) {
+        throw new Error('Item changed');
       }
-    });
-
-    return () => {
-      mounted = false;
-    };
-  }, []);
-
-  const currentItem = snapshot?.items.find(item => item.id === itemId);
-  const initialValues = currentItem
-    ? {
-        title: currentItem.title,
-        kind: currentItem.kind,
-        summary: currentItem.summary,
-        helperIds: currentItem.helperIds
-      }
-    : void 0;
-  const helperChoices = snapshot
-    ? getActiveTrustedHelpers(snapshot).map(helper => ({
-        id: helper.id,
-        displayName: helper.displayName,
-        relationship: helper.relationship
-      }))
-    : [];
-
-  const handleSubmit = async (values: IItemFormValues) => {
-    if (!itemId) {
-      return;
-    }
-
-    const currentSnapshot = snapshot || (await loadTrustDataSnapshot());
-    const result = updateTrustItem(currentSnapshot, itemId, {
-      ...values,
-      now: new Date().toISOString()
-    });
-
-    if (!result.ok) {
-      return;
-    }
-
-    await saveTrustDataSnapshot(result.snapshot);
+      const result = updateTrustItem(current.snapshot, latest.id, {
+        ...values,
+        now: new Date().toISOString()
+      });
+      if (!result.ok) throw new Error(result.reason);
+      return { ...current, snapshot: result.snapshot };
+    }, plan.revision);
     router.replace('/items');
   };
-
   return (
     <ItemFormScreen
-      copy={copy}
-      helperChoices={helperChoices}
-      initialValues={initialValues}
-      onBack={() => router.back()}
-      onCreateHelper={() => router.push('/helpers/new' as never)}
-      onSubmit={handleSubmit}
+      key={formVersion}
+      initialValues={original}
+      onReload={() => {
+        setOriginal(current);
+        setFormVersion(value => value + 1);
+      }}
+      helperChoices={getActiveTrustedHelpers(plan.snapshot)}
+      onSubmit={save}
+      onBack={() => returnFromPlanScreen('/items')}
+      onCreateHelper={() =>
+        router.push({
+          pathname: '/helpers/new',
+          params: { returnTo: '/items/' + encodeURIComponent(original.id) }
+        })
+      }
     />
   );
 });
+EditItem.displayName = 'EditItem';
 
+const EditItemRoute = memo(() => {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const plan = usePlanState();
+  return plan ? <EditItem key={id} id={id} plan={plan} /> : null;
+});
 EditItemRoute.displayName = 'EditItemRoute';
-
 export default EditItemRoute;

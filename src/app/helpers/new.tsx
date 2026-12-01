@@ -1,28 +1,31 @@
-import { router, useLocalSearchParams } from 'expo-router';
+import { randomUUID } from 'expo-crypto';
+import { useLocalSearchParams, type Href } from 'expo-router';
 
 import { memo } from 'react';
 
+import { returnFromPlanScreen } from '../../appSupport/returnFromPlanScreen';
+import { usePlanCommand } from '../../appSupport/usePlanCommand';
 import { useI18n } from '../../i18n';
 import {
   HelperFormScreen,
   type IHelperFormValues
 } from '../../pages/helpers/HelperFormScreen';
-import {
-  createTrustedHelper,
-  loadTrustDataSnapshot,
-  saveTrustDataSnapshot
-} from '../../store/trust';
+import { createTrustedHelper } from '../../store/trust';
+import { changePlan } from '../../store/trust/repository';
 
 export interface INewHelperRouteProps {}
 
-const resolveReturnTo = (value: string | string[] | undefined): string => {
+const resolveReturnTo = (value: string | string[] | undefined): Href => {
   const rawValue = Array.isArray(value) ? value[0] : value;
 
-  return rawValue === '/items/new' ? rawValue : '/helpers';
+  return rawValue && /^\/items\/[\w-]+$/u.test(rawValue)
+    ? (rawValue as Href)
+    : '/helpers';
 };
 
 const NewHelperRoute = memo<INewHelperRouteProps>(() => {
   const { getMessage } = useI18n();
+  const run = usePlanCommand();
   const params = useLocalSearchParams();
   const returnTo = resolveReturnTo(params.returnTo);
 
@@ -57,27 +60,26 @@ const NewHelperRoute = memo<INewHelperRouteProps>(() => {
     contactMethodRequired: getMessage('helpers.contactMethodRequired')
   };
 
-  const handleSubmit = async (values: IHelperFormValues) => {
-    const now = new Date().toISOString();
-    const snapshot = await loadTrustDataSnapshot();
-    const result = createTrustedHelper(snapshot, {
-      ...values,
-      id: `helper-${Date.now()}`,
-      now
+  const handleSubmit = (values: IHelperFormValues) =>
+    run(async () => {
+      const now = new Date().toISOString();
+      const id = randomUUID();
+      await changePlan(state => {
+        const result = createTrustedHelper(state.snapshot, {
+          ...values,
+          id,
+          now
+        });
+        if (!result.ok) throw new Error(result.reason);
+        return { ...state, snapshot: result.snapshot };
+      });
+      returnFromPlanScreen(returnTo);
     });
-
-    if (!result.ok) {
-      return;
-    }
-
-    await saveTrustDataSnapshot(result.snapshot);
-    router.replace(returnTo as never);
-  };
 
   return (
     <HelperFormScreen
       copy={copy}
-      onBack={() => router.back()}
+      onBack={() => returnFromPlanScreen(returnTo)}
       onSubmit={handleSubmit}
     />
   );

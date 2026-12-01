@@ -153,123 +153,126 @@ export const HelpersScreen = memo<IHelpersScreenProps>(
 
     return (
       <AppScreen>
-        {onBack ? <BackButton onPress={onBack} /> : null}
-        <HelpersTitleRow>
-          <ScreenTitleText>
-            {copy?.title || getMessage('helpers.title')}
-          </ScreenTitleText>
-          <FloatingAddButton
-            label={copy?.createLabel || getMessage('helpers.createLabel')}
-            onPress={onCreateHelper}
-          />
-        </HelpersTitleRow>
-        <HelpersListStack>
-          {helpers.length === 0 ? (
-            <AppCard>
-              <CardTitleText>
-                {copy?.emptyTitle || getMessage('helpers.emptyTitle')}
-              </CardTitleText>
-              <AppText className="mt-[9px] text-caption text-muted">
-                {copy?.emptyBody || getMessage('helpers.emptyBody')}
-              </AppText>
-              <HelperNoticeText>
-                {copy?.localOnlyNotice || getMessage('helpers.localOnlyNotice')}
-              </HelperNoticeText>
-            </AppCard>
-          ) : (
-            groupedHelpers.map(group => (
-              <HelperGroupStack key={group.relationship}>
-                <HelperGroupHeader
-                  accessibilityRole="button"
-                  onPress={() => toggleGroup(group.relationship)}
-                >
-                  <HelperGroupHeaderText>
-                    {group.relationship}
-                  </HelperGroupHeaderText>
-                  <HelperGroupCountText>
-                    {(
-                      copy?.groupCountLabel ||
-                      getMessage('helpers.groupCountLabel')
-                    ).replace('{count}', String(group.helpers.length))}
-                  </HelperGroupCountText>
-                </HelperGroupHeader>
-                {collapsedGroups.has(group.relationship) ? null : (
-                  <HelperGroupItems>
-                    {group.helpers.map(helper => {
-                      const contactMethods =
-                        normalizeDisplayContactMethods(helper);
+        <ScrollView contentContainerStyle={{ paddingBottom: 24 }}>
+          {onBack ? <BackButton onPress={onBack} /> : null}
+          <HelpersTitleRow>
+            <ScreenTitleText>
+              {copy?.title || getMessage('helpers.title')}
+            </ScreenTitleText>
+            <FloatingAddButton
+              label={copy?.createLabel || getMessage('helpers.createLabel')}
+              onPress={onCreateHelper}
+            />
+          </HelpersTitleRow>
+          <HelpersListStack>
+            {helpers.length === 0 ? (
+              <AppCard>
+                <CardTitleText>
+                  {copy?.emptyTitle || getMessage('helpers.emptyTitle')}
+                </CardTitleText>
+                <AppText className="mt-[9px] text-caption text-muted">
+                  {copy?.emptyBody || getMessage('helpers.emptyBody')}
+                </AppText>
+                <HelperNoticeText>
+                  {copy?.localOnlyNotice ||
+                    getMessage('helpers.localOnlyNotice')}
+                </HelperNoticeText>
+              </AppCard>
+            ) : (
+              groupedHelpers.map(group => (
+                <HelperGroupStack key={group.relationship}>
+                  <HelperGroupHeader
+                    accessibilityRole="button"
+                    onPress={() => toggleGroup(group.relationship)}
+                  >
+                    <HelperGroupHeaderText>
+                      {group.relationship}
+                    </HelperGroupHeaderText>
+                    <HelperGroupCountText>
+                      {(
+                        copy?.groupCountLabel ||
+                        getMessage('helpers.groupCountLabel')
+                      ).replace('{count}', String(group.helpers.length))}
+                    </HelperGroupCountText>
+                  </HelperGroupHeader>
+                  {collapsedGroups.has(group.relationship) ? null : (
+                    <HelperGroupItems>
+                      {group.helpers.map(helper => {
+                        const contactMethods =
+                          normalizeDisplayContactMethods(helper);
 
-                      return (
-                        <ScrollView
-                          horizontal
-                          key={helper.id}
-                          bounces={false}
-                          showsHorizontalScrollIndicator={false}
-                          testID={`helper-swipe-row-${helper.id}`}
-                        >
-                          <HelperSwipeContent>
-                            <HelperSwipeCardSlot
-                              style={{ width: helperCardWidth }}
-                            >
-                              <AppCard>
-                                <HelperCardTextCol>
-                                  <CardTitleText>
-                                    {helper.displayName}
-                                  </CardTitleText>
-                                  {contactMethods.map((method, index) => (
-                                    <AppText
-                                      className="mt-[7px] text-caption text-muted"
-                                      key={`${method.type}-${method.value}-${index}`}
-                                    >
-                                      {renderContactMethod(method)}
-                                    </AppText>
-                                  ))}
-                                  {helper.notes ? (
-                                    <AppText className="mt-[7px] text-caption text-muted">
-                                      {helper.notes}
-                                    </AppText>
-                                  ) : null}
-                                  <HelperNoticeText>
-                                    {copy?.localOnlyNotice ||
-                                      getMessage('helpers.localOnlyNotice')}
-                                  </HelperNoticeText>
-                                </HelperCardTextCol>
-                              </AppCard>
-                            </HelperSwipeCardSlot>
-                            <HelperSwipeActionRail>
-                              <HelperSwipeActionButton
-                                accessibilityRole="button"
-                                onPress={() => onEditHelper?.(helper.id)}
+                        return (
+                          <ScrollView
+                            horizontal
+                            key={helper.id}
+                            bounces={false}
+                            showsHorizontalScrollIndicator={false}
+                            testID={`helper-swipe-row-${helper.id}`}
+                          >
+                            <HelperSwipeContent>
+                              <HelperSwipeCardSlot
+                                style={{ width: helperCardWidth }}
                               >
-                                <HelperSwipeActionText numberOfLines={1}>
-                                  {copy?.editAction ||
-                                    getMessage('helpers.editAction')}
-                                </HelperSwipeActionText>
-                              </HelperSwipeActionButton>
-                              <HelperSwipeActionButton
-                                $tone="danger"
-                                accessibilityRole="button"
-                                onPress={() => onArchiveHelper?.(helper.id)}
-                              >
-                                <HelperSwipeActionText
-                                  $tone="danger"
-                                  numberOfLines={1}
+                                <AppCard>
+                                  <HelperCardTextCol>
+                                    <CardTitleText>
+                                      {helper.displayName}
+                                    </CardTitleText>
+                                    {contactMethods.map((method, index) => (
+                                      <AppText
+                                        className="mt-[7px] text-caption text-muted"
+                                        key={`${method.type}-${method.value}-${index}`}
+                                      >
+                                        {renderContactMethod(method)}
+                                      </AppText>
+                                    ))}
+                                    {helper.notes ? (
+                                      <AppText className="mt-[7px] text-caption text-muted">
+                                        {helper.notes}
+                                      </AppText>
+                                    ) : null}
+                                    <HelperNoticeText>
+                                      {copy?.localOnlyNotice ||
+                                        getMessage('helpers.localOnlyNotice')}
+                                    </HelperNoticeText>
+                                  </HelperCardTextCol>
+                                </AppCard>
+                              </HelperSwipeCardSlot>
+                              <HelperSwipeActionRail>
+                                <HelperSwipeActionButton
+                                  accessibilityRole="button"
+                                  onPress={() => onEditHelper?.(helper.id)}
                                 >
-                                  {copy?.archiveAction ||
-                                    getMessage('helpers.archiveAction')}
-                                </HelperSwipeActionText>
-                              </HelperSwipeActionButton>
-                            </HelperSwipeActionRail>
-                          </HelperSwipeContent>
-                        </ScrollView>
-                      );
-                    })}
-                  </HelperGroupItems>
-                )}
-              </HelperGroupStack>
-            ))
-          )}
-        </HelpersListStack>
+                                  <HelperSwipeActionText numberOfLines={1}>
+                                    {copy?.editAction ||
+                                      getMessage('helpers.editAction')}
+                                  </HelperSwipeActionText>
+                                </HelperSwipeActionButton>
+                                <HelperSwipeActionButton
+                                  $tone="danger"
+                                  accessibilityRole="button"
+                                  onPress={() => onArchiveHelper?.(helper.id)}
+                                >
+                                  <HelperSwipeActionText
+                                    $tone="danger"
+                                    numberOfLines={1}
+                                  >
+                                    {copy?.archiveAction ||
+                                      getMessage('helpers.archiveAction')}
+                                  </HelperSwipeActionText>
+                                </HelperSwipeActionButton>
+                              </HelperSwipeActionRail>
+                            </HelperSwipeContent>
+                          </ScrollView>
+                        );
+                      })}
+                    </HelperGroupItems>
+                  )}
+                </HelperGroupStack>
+              ))
+            )}
+          </HelpersListStack>
+        </ScrollView>
       </AppScreen>
     );
   }

@@ -1,10 +1,7 @@
-import { useAppStore } from '../useAppStore';
+import { changePlan, readPlan } from '../trust/repository';
+import { reportSafe } from '../trust/schedule';
 
-import {
-  isFormalReportForLocalDay,
-  loadLastFormalReportAt,
-  saveLastFormalReportAt
-} from './storage';
+import { isFormalReportForLocalDay } from './storage';
 
 /** 恢复到全局 store 的正式申报状态。 */
 export interface IFormalReportState {
@@ -14,28 +11,18 @@ export interface IFormalReportState {
   isReportedToday: boolean;
 }
 
-const commitFormalReportState = ({
-  isReportedToday,
-  lastReportedAt
-}: IFormalReportState): void => {
-  useAppStore.setState(state => ({
-    homeSummary: {
-      ...state.homeSummary,
-      isReportedToday,
-      lastReportedAt
-    }
-  }));
-};
-
 /**
  * 以命令式方式写入一次正式申报时间戳（路由等无 Hook 场景使用）。
  *
  * @param reportedAt - ISO-8601 时间串，写入 `lastReportedAt`。
  * @returns 写入完成后的 Promise。
  */
-export const applyFormalReport = async (reportedAt: string): Promise<void> => {
-  useAppStore.getState().applyFormalReport(reportedAt);
-  await saveLastFormalReportAt(reportedAt);
+export const applyFormalReport = async (
+  reportedAt: string,
+  fromWelcome = false
+): Promise<void> => {
+  const now = new Date(reportedAt);
+  await changePlan(current => reportSafe(current, now, fromWelcome));
 };
 
 /**
@@ -47,13 +34,9 @@ export const applyFormalReport = async (reportedAt: string): Promise<void> => {
 export const loadFormalReportState = async (
   now: Date = new Date()
 ): Promise<IFormalReportState> => {
-  const lastReportedAt = await loadLastFormalReportAt();
-  const state = {
+  const lastReportedAt = (await readPlan()).device.lastReportedAt;
+  return {
     lastReportedAt,
     isReportedToday: isFormalReportForLocalDay(lastReportedAt, now)
   };
-
-  commitFormalReportState(state);
-
-  return state;
 };

@@ -42,3 +42,7 @@ jest.mock('@react-native-async-storage/async-storage', () => ({
     })
   }
 }));
+
+jest.mock('expo-sqlite', () =>
+  require('./tests/store/trust/sqliteNativeAdapter')
+);

@@ -1,5 +1,3 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
-
 import {
   clearFormalReportSnapshot,
   isFormalReportForLocalDay,
@@ -7,11 +5,9 @@ import {
   saveLastFormalReportAt
 } from '../../src/store/reporting/storage';
 
-const STORAGE_KEY = 'trust-ease:reporting:v1';
-
 describe('reporting storage', () => {
   beforeEach(async () => {
-    await AsyncStorage.clear();
+    await clearFormalReportSnapshot();
   });
 
   test('defaults to no report when storage is empty', async () => {
@@ -26,17 +22,11 @@ describe('reporting storage', () => {
     await expect(loadLastFormalReportAt()).resolves.toBe(reportedAt);
   });
 
-  test('ignores malformed or invalid persisted data', async () => {
-    await AsyncStorage.setItem(STORAGE_KEY, '{not-json');
-
-    await expect(loadLastFormalReportAt()).resolves.toBeNull();
-
-    await AsyncStorage.setItem(
-      STORAGE_KEY,
-      JSON.stringify({ lastReportedAt: 'not-a-date' })
-    );
-
-    await expect(loadLastFormalReportAt()).resolves.toBeNull();
+  test('rejects invalid writes while preserving the last valid report', async () => {
+    const valid = '2026-06-15T09:30:00.000Z';
+    await saveLastFormalReportAt(valid);
+    await expect(saveLastFormalReportAt('not-a-date')).rejects.toThrow();
+    await expect(loadLastFormalReportAt()).resolves.toBe(valid);
   });
 
   test('checks formal reports by local calendar day', () => {

@@ -2,6 +2,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { createServer } = require('node:http');
 const { spawn } = require('node:child_process');
 const { chromium } = require('@playwright/test');
 
@@ -14,20 +15,31 @@ const DEBUG_DIR = path.join(TMP_DIR, 'thumbs-debug');
 const EXPORT_ENTRY_PATH = path.join(WEB_EXPORT_DIR, 'index.html');
 const LOCALES = ['zh-CN', 'zh-TW', 'en-US'];
 const CAPTURES = [
-  { slug: 'welcome', route: '/welcome' },
-  { slug: 'report', route: '/report' },
-  { slug: 'home', route: '/home' },
-  { slug: 'items', route: '/items' },
-  { slug: 'new-item', route: '/items/new' },
-  { slug: 'my', route: '/my' },
-  { slug: 'trigger-state', route: '/my/trigger-state' }
+  { slug: 'welcome', label: 'welcome.title', route: '/welcome' },
+  { slug: 'report', label: 'dailyReport.firstEntryLabel', route: '/report' },
+  { slug: 'home', label: 'home.statusLabel', route: '/home' },
+  { slug: 'items', label: 'plan.draft', route: '/items' },
+  { slug: 'new-item', label: 'itemForm.title', route: '/items/new' },
+  { slug: 'my', label: 'my.backupTitle', route: '/my' },
+  { slug: 'helpers', label: 'helpers.title', route: '/helpers' },
+  {
+    slug: 'trigger-state',
+    label: 'plan.rule.title',
+    route: '/my/trigger-state',
+    stage: 'confirm'
+  },
+  { slug: 'plan-ready', label: 'plan.ready', route: '/items', stage: 'ready' },
+  { slug: 'rehearsal-contact', route: '/plan/rehearsal', stage: 'contact' },
+  { slug: 'rehearsal-result', route: '/plan/rehearsal', stage: 'result' }
 ];
 
 const PHONE_WIDTH = 390;
 const PHONE_HEIGHT = 844;
 const SCALE = 2;
-const PREVIEW_ORIGIN = 'http://trust-ease.local';
+
 const CONTENT_TYPES = {
+  '.wasm': 'application/wasm',
+  '.mjs': 'text/javascript; charset=utf-8',
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
@@ -61,7 +73,9 @@ const SYSTEM_BROWSER_CANDIDATES =
           'Microsoft\\Edge\\Application\\msedge.exe'
         )
       ]
-    : [];
+    : process.platform === 'darwin'
+      ? ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome']
+      : [];
 
 function logStage(message) {
   console.log(`[thumbs] ${message}`);
@@ -112,7 +126,8 @@ function resolveSpawnCommand(command, args) {
 function resolveBrowserLaunchOptions() {
   const executablePath =
     process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ||
-    SYSTEM_BROWSER_CANDIDATES.find(candidate => fs.existsSync(candidate));
+    (!fs.existsSync(chromium.executablePath()) &&
+      SYSTEM_BROWSER_CANDIDATES.find(candidate => fs.existsSync(candidate)));
 
   return {
     headless: true,
@@ -120,15 +135,117 @@ function resolveBrowserLaunchOptions() {
   };
 }
 
-function buildPreviewUrl({ route, locale, homeState }) {
-  const url = new URL(`${PREVIEW_ORIGIN}${route}`);
+function buildPreviewUrl(origin, route, locale) {
+  const url = new URL(route, origin);
   url.searchParams.set('preview', '1');
   url.searchParams.set('locale', locale);
   url.searchParams.set('route', route);
-  if (homeState) {
-    url.searchParams.set('homeState', homeState);
-  }
   return url;
+}
+
+function serveExport() {
+  const server = createServer((req, res) => {
+    res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+    res.setHeader('Cross-Origin-Embedder-Policy', 'credentialless');
+    let pathname;
+    try {
+      pathname = decodeURIComponent(
+        new URL(req.url, 'http://localhost').pathname
+      );
+    } catch {
+      res.writeHead(400).end();
+      return;
+    }
+    let file = path.resolve(WEB_EXPORT_DIR, '.' + pathname);
+    const relative = path.relative(WEB_EXPORT_DIR, file);
+    if (relative.startsWith('..') || path.isAbsolute(relative)) {
+      res.writeHead(404).end();
+      return;
+    }
+    if (!fs.statSync(file, { throwIfNoEntry: false })?.isFile()) {
+      if (
+        req.headers['sec-fetch-mode'] !== 'navigate' ||
+        path.extname(pathname)
+      ) {
+        res.writeHead(404).end();
+        return;
+      }
+      file = EXPORT_ENTRY_PATH;
+    }
+    res.setHeader(
+      'Content-Type',
+      CONTENT_TYPES[path.extname(file)] || 'application/octet-stream'
+    );
+    fs.createReadStream(file)
+      .on('error', () => res.destroy())
+      .pipe(res);
+  });
+  return new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () =>
+      resolve({ server, origin: 'http://127.0.0.1:' + server.address().port })
+    );
+  });
+}
+
+// Simulate a returning v1 user in each isolated browser profile. The app migrates
+// this data through its normal entry point. Rule confirmation is performed in the UI.
+function previewFixture(locale) {
+  const sample = {
+    'en-US': [
+      'Alex',
+      'Sam',
+      'Insurance folder',
+      'Find the policy in the blue folder.',
+      'Spare key',
+      'Ask the building manager.'
+    ],
+    'zh-CN': [
+      '小林',
+      '小周',
+      '保单文件夹',
+      '请在蓝色文件夹中查找保单。',
+      '备用钥匙',
+      '请向物业管理处询问。'
+    ],
+    'zh-TW': [
+      '小林',
+      '小周',
+      '保單資料夾',
+      '請在藍色資料夾中查找保單。',
+      '備用鑰匙',
+      '請向物業管理處詢問。'
+    ]
+  }[locale];
+  const updatedAt = '2026-01-02T12:00:00.000Z';
+  const base = { status: 'active', createdAt: updatedAt, updatedAt };
+  return {
+    schemaVersion: 1,
+    updatedAt,
+    items: [0, 1].map(i => ({
+      ...base,
+      id: 'item-' + i,
+      title: sample[2 + i * 2],
+      summary: sample[3 + i * 2],
+      kind: 'offline',
+      helperIds: ['helper-' + i]
+    })),
+    helpers: [0, 1].map(i => ({
+      ...base,
+      id: 'helper-' + i,
+      displayName: sample[i],
+      relationship: '',
+      notes: '',
+      contactMethod: 'email:contact' + i + '@example.invalid'
+    })),
+    triggerPolicy: {
+      checkInIntervalDays: 3,
+      missedCheckInThreshold: 2,
+      missingStateEnabled: false,
+      simulationEnabled: false,
+      updatedAt
+    }
+  };
 }
 
 function runCommand(command, args, options = {}) {
@@ -190,25 +307,56 @@ async function exportWebBundle() {
   );
 }
 
-async function renderOneCapture(page, capture, locale, index, total) {
+async function renderOneCapture(page, origin, capture, locale, index, total) {
   const localeDir = path.join(OUT_DIR, locale);
   ensureDir(localeDir);
   ensureDir(DEBUG_DIR);
   const outputPath = path.join(localeDir, `${capture.slug}.png`);
-  const url = buildPreviewUrl({
-    route: capture.route,
-    locale,
-    homeState: capture.homeState
-  });
-
+  const url = buildPreviewUrl(origin, capture.route, locale);
+  const copy = require(path.join(ROOT, 'src/locals', locale + '.json'));
+  const sample = previewFixture(locale);
   logFile('Capturing', outputPath, index, total);
-  await page.goto(url.toString(), { waitUntil: 'networkidle' });
+  if (capture.stage !== 'result')
+    await page.goto(url.toString(), { waitUntil: 'networkidle' });
   try {
     await page.waitForFunction(
-      () => document.body?.dataset?.previewReady === '1',
-      null,
-      { timeout: 15000 }
+      ({ route, locale }) =>
+        window.crossOriginIsolated &&
+        document.body?.dataset.previewReady === '1' &&
+        document.body.dataset.previewRoute === route &&
+        document.body.dataset.previewLocale === locale,
+      { route: capture.route, locale },
+      { timeout: 30000 }
     );
+    if (capture.label)
+      await page
+        .getByText(copy[capture.label], { exact: true })
+        .first()
+        .waitFor();
+    if (capture.stage === 'contact') {
+      const next = page.getByRole('button', {
+        name: copy['plan.rehearsal.next'],
+        exact: true
+      });
+      await next.click();
+      await next.click();
+      await page
+        .getByRole('button', {
+          name: sample.helpers[1].displayName,
+          exact: true
+        })
+        .click();
+    }
+    if (capture.stage === 'result') {
+      await page
+        .getByRole('button', { name: copy['plan.rehearsal.next'], exact: true })
+        .click();
+      await page.getByText(sample.items[1].summary, { exact: true }).waitFor();
+      if (
+        await page.getByText(sample.items[0].summary, { exact: true }).count()
+      )
+        throw new Error('Contact saw unassigned instructions');
+    }
   } catch (error) {
     const state = await page
       .evaluate(() => ({
@@ -230,79 +378,78 @@ async function renderOneCapture(page, capture, locale, index, total) {
       .writeFile(debugHtmlPath, await page.content())
       .catch(() => {});
     throw new Error(
-      `Timed out waiting for previewReady at ${url.toString()}: ${JSON.stringify(state)}`
+      `Preview failed (${error.message}) at ${url.toString()}: ${JSON.stringify(state)}`
     );
   }
   await page.screenshot({
     path: outputPath,
     fullPage: false
   });
+  if (capture.stage === 'confirm') {
+    await page
+      .getByRole('button', { name: copy['plan.rule.confirm'], exact: true })
+      .click();
+    await page
+      .getByRole('button', { name: copy['plan.rule.edit'], exact: true })
+      .waitFor();
+  }
 }
 
 async function captureAll() {
   const browser = await chromium.launch(resolveBrowserLaunchOptions());
-  const context = await browser.newContext({
-    viewport: {
-      width: PHONE_WIDTH,
-      height: PHONE_HEIGHT
-    },
-    deviceScaleFactor: SCALE
-  });
-  const page = await context.newPage();
-  page.on('console', message => {
-    console.log(`[thumbs] console ${message.type()}: ${message.text()}`);
-  });
-  page.on('pageerror', error => {
-    console.error(`[thumbs] pageerror: ${error.message}`);
-  });
-  page.on('requestfailed', request => {
-    console.error(
-      `[thumbs] requestfailed: ${request.url()} ${request.failure()?.errorText ?? ''}`
-    );
-  });
-  await page.route(`${PREVIEW_ORIGIN}/**`, async route => {
-    const requestUrl = new URL(route.request().url());
-    const normalizedPath = decodeURIComponent(requestUrl.pathname);
-    const relativePath =
-      normalizedPath === '/' ? 'index.html' : normalizedPath.slice(1);
-    const candidatePath = path.resolve(WEB_EXPORT_DIR, relativePath);
-
-    if (
-      candidatePath.startsWith(WEB_EXPORT_DIR) &&
-      fs.existsSync(candidatePath) &&
-      fs.statSync(candidatePath).isFile()
-    ) {
-      await route.fulfill({
-        status: 200,
-        contentType:
-          CONTENT_TYPES[path.extname(candidatePath).toLowerCase()] ??
-          'application/octet-stream',
-        body: fs.readFileSync(candidatePath)
-      });
-      return;
-    }
-
-    const fallbackPath = path.join(WEB_EXPORT_DIR, 'index.html');
-    await route.fulfill({
-      status: 200,
-      contentType: CONTENT_TYPES['.html'],
-      body: fs.readFileSync(fallbackPath)
-    });
-  });
-
+  const { server, origin } = await serveExport();
   try {
     let current = 0;
-    const total = LOCALES.length * CAPTURES.length;
-
     for (const locale of LOCALES) {
-      logStage(`Preparing locale ${locale}`);
-      for (const capture of CAPTURES) {
-        current += 1;
-        await renderOneCapture(page, capture, locale, current, total);
+      const context = await browser.newContext({
+        viewport: { width: PHONE_WIDTH, height: PHONE_HEIGHT },
+        deviceScaleFactor: SCALE
+      });
+      try {
+        await context.addInitScript(sample => {
+          if (!sessionStorage.getItem('fixture-seeded')) {
+            localStorage.setItem(
+              'trust-ease:trust-data:v1',
+              JSON.stringify(sample)
+            );
+            sessionStorage.setItem('fixture-seeded', '1');
+          }
+        }, previewFixture(locale));
+        const page = await context.newPage();
+        const errors = [];
+        page.on('pageerror', error => errors.push(error.message));
+        page.on('requestfailed', request => {
+          if (!request.failure()?.errorText.includes('ERR_ABORTED'))
+            errors.push(request.url());
+        });
+        page.on('response', response => {
+          if (response.status() >= 400 && response.url().startsWith(origin))
+            errors.push(response.status() + ' ' + response.url());
+        });
+        page.on('console', msg => {
+          if (msg.type() !== 'error') return;
+          // Chromium may request its own tab icon even when HTML declares none.
+          if (msg.location().url === origin + '/favicon.ico') return;
+          errors.push(msg.location().url + ' ' + msg.text());
+        });
+        for (const capture of CAPTURES) {
+          await renderOneCapture(
+            page,
+            origin,
+            capture,
+            locale,
+            ++current,
+            LOCALES.length * CAPTURES.length
+          );
+          if (errors.length) throw new Error(errors.join('\n'));
+        }
+      } finally {
+        await context.close();
       }
     }
   } finally {
     await browser.close();
+    await new Promise(resolve => server.close(resolve));
   }
 }
 

@@ -13,8 +13,7 @@
 
 ## 项目定位
 
-`Trust Ease` 是基于 Expo Router 的移动端原型项目，当前聚焦“安心 App”
-的界面实现、国际化预览，以及受控皮肤运行时基础设施。
+`Trust Ease` 是基于 Expo Router 的单设备个人预案应用，提供本地报平安、预案演练、加密备份、三语界面及受控皮肤运行时。
 
 产品语境是高敏感的“意外、失联、身后事务授权编排”。实现和文案都要遵守
 这些边界：
@@ -31,8 +30,8 @@
 - 包管理器：`pnpm`
 - 依赖锁定：`packageManager` 固定为 `pnpm@11.5.0`，`pnpm-lock.yaml`
   需要提交到版本控制
-- 应用框架：Expo 55、Expo Router、React 19、React Native 0.85
-- 状态管理：Zustand
+- 应用框架：Expo 55、Expo Router、React 19、React Native 0.83.6
+- 本地业务存储：Expo SQLite；单仓储串行执行事务，提交后更新 Zustand 订阅视图。
 - 表单与校验：React Hook Form、Zod
 - 样式：styled-components、NativeWind/Tailwind 配置
 - 测试：Jest、React Native Testing Library
@@ -80,9 +79,7 @@ pnpm fix:all
 - 前端 QA 发现的问题记录到 `.bugs/*.md`，报告应包含问题描述、复现路径、问题定位、
   建议修复方式和验证方式。
 - 新电脑或 CI 风格验证优先使用 `corepack pnpm install --frozen-lockfile`。
-  仓库默认 registry 是官方 npm registry；如本地网络需要镜像，用
-  `pnpm --config.registry=https://registry.npmmirror.com install` 临时覆盖，
-  不要把镜像地址写回仓库配置。
+  使用 Node 22.13 或以上版本运行内置 SQLite 测试。网络需要时使用命令行参数临时覆盖 registry。
 - `pnpm ios:sim` 使用 `scripts/start_ios_simulator_app.js` 一键启动 iOS 模拟器
   App：脚本会清理当前命令内的旧 `SDKROOT`，使用完整 Xcode developer directory，
   选择可用 iPhone 模拟器，打开 Simulator，并通过 `expo start --ios --localhost`
@@ -116,27 +113,20 @@ pnpm fix:all
 
 ## 当前产品与页面事实
 
-当前移动端页面重点包括：
+当前规则以 [确认需求](docs/TK-20261201-trust-ease-refactor/requirement.md) 和 [技术方案](docs/TK-20261201-trust-ease-refactor/proposal.md) 为准。
 
-- `welcome`
-- `home`
-- `items`
-- `report`
-- `my`
-- `trigger-state`
-- `new-item`
+```text
+根布局打开 SQLite → 首次欢迎 / 已到期申报 / 首页
+首页 → 报平安与缺项        预案 (/items) → 事项、联系人、规则、演练
+我的 → 语言、皮肤、备份
+```
 
-首次启动流程已经有专门约束：
-
-- 首次安装第一次打开进入 `welcome`。
-- 点击 `开始设置` 会写入 `hasSeenWelcome = true`。
-- 同一次点击还会写入与 `report` 页面等价的正式申报记录。
-- 申报时间使用按钮点击时刻。
-- 完成后跳转到 `home`。
-- 再次打开时不再进入 `welcome`，而是进入正常主流程。
-
-欢迎页触发的申报必须与 `report` 页申报共享同一语义，不要实现一套旁路的
-“假申报”。
+- 欢迎完成与首次真实申报在同一事务写入，成功后导航。提醒的锚点与最近真实申报是两个字段。
+- 首页和预案共用就绪判定。演练只读本人所选联系人的有效事项，结果随会话和修订失效。
+- 业务操作调用 `src/store/trust/repository.ts` 的命令；导入预览和并发编辑需要检查数据版本。旧版业务键只在迁移时读取和清理。损坏时保留原数据并允许重试。
+- v2 备份通过认证后才预览，确认才替换。最近正式申报与欢迎状态属于设备。旧版明文备份导入后由本人确认并启用提醒。
+- v2 口令按原样编码 UTF-8。自有移动构建通过 `modules/backup-key-derivation/` 在后台做 PBKDF2-HMAC-SHA-256（600,000 次），Expo Go 和 Web 保留兼容实现。修改需同时核对两端固定向量及旧 v2 文件。
+- Web 运行时 QA 需要本机 HTTP、跨源隔离及可用的 SQLite worker/WASM；原生分享和文件选择在移动端另行验收。
 
 ## UI / UX 原则
 
@@ -154,7 +144,7 @@ pnpm fix:all
 - 联系人或家属视角必须能理解“下一步该做什么”，不要只呈现技术字段。
 - 组件优先使用 Expo UI；简单布局壳可以继续使用 React Native 基础组件。
 - 所有页面按手机长宽比展示。
-- 首页未申报态单独设计，不显示底部导航。
+- 到期申报页独立展示，允许先去首页。首页保留可主动申报的入口。
 - 事项页顶部使用圆形 `+` 按钮新建事项。
 - 事项页不恢复多选操作。
 - 底部导航使用 icon，不使用上方圆点指示。

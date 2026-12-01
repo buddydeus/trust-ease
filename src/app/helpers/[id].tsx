@@ -1,18 +1,23 @@
-import { router, useLocalSearchParams } from 'expo-router';
+import { Redirect, useLocalSearchParams } from 'expo-router';
 
-import { memo, useState, useEffect } from 'react';
+import { memo, useState } from 'react';
 
+import { returnFromPlanScreen } from '../../appSupport/returnFromPlanScreen';
+import {
+  usePlanCommand,
+  useCommandFeedback
+} from '../../appSupport/usePlanCommand';
 import { useI18n } from '../../i18n';
 import {
   HelperFormScreen,
   type IHelperFormValues
 } from '../../pages/helpers/HelperFormScreen';
+import { updateTrustedHelper } from '../../store/trust';
 import {
-  type ITrustDataSnapshot,
-  loadTrustDataSnapshot,
-  saveTrustDataSnapshot,
-  updateTrustedHelper
-} from '../../store/trust';
+  changePlan,
+  usePlanState,
+  PlanRevisionConflictError
+} from '../../store/trust/repository';
 
 export interface IEditHelperRouteParams {
   id?: string | string[];
@@ -34,7 +39,10 @@ const EditHelperRoute = memo<IEditHelperRouteProps>(() => {
   const { getMessage } = useI18n();
   const params = useLocalSearchParams();
   const helperId = resolveRouteHelperId({ id: params.id });
-  const [snapshot, setSnapshot] = useState<ITrustDataSnapshot | null>(null);
+  const live = usePlanState();
+  const run = usePlanCommand();
+  const [baseline, setBaseline] = useState(live);
+  const [conflict, setConflict] = useState(false);
 
   const copy = {
     title: getMessage('helpers.editFormTitle'),
@@ -67,23 +75,11 @@ const EditHelperRoute = memo<IEditHelperRouteProps>(() => {
     contactMethodRequired: getMessage('helpers.contactMethodRequired')
   };
 
-  useEffect(() => {
-    let mounted = true;
-
-    loadTrustDataSnapshot().then(loadedSnapshot => {
-      if (mounted) {
-        setSnapshot(loadedSnapshot);
-      }
-    });
-
-    return () => {
-      mounted = false;
-    };
-  }, []);
-
-  const currentHelper = snapshot?.helpers.find(
+  const currentHelper = baseline?.snapshot.helpers.find(
     helper => helper.id === helperId
   );
+  if (!currentHelper || currentHelper.status === 'archived')
+    return <Redirect href={'/helpers' as never} />;
   const initialValues = currentHelper
     ? {
         displayName: currentHelper.displayName,
@@ -94,30 +90,41 @@ const EditHelperRoute = memo<IEditHelperRouteProps>(() => {
       }
     : void 0;
 
-  const handleSubmit = async (values: IHelperFormValues) => {
-    if (!helperId) {
-      return;
-    }
-
-    const currentSnapshot = snapshot || (await loadTrustDataSnapshot());
-    const result = updateTrustedHelper(currentSnapshot, helperId, {
-      ...values,
-      now: new Date().toISOString()
+  const handleSubmit = (values: IHelperFormValues) =>
+    run(async () => {
+      if (!helperId || !baseline) return;
+      await changePlan(state => {
+        const latest = state.snapshot.helpers.find(
+          helper => helper.id === helperId
+        );
+        if (JSON.stringify(latest) !== JSON.stringify(currentHelper)) {
+          setConflict(true);
+          throw new PlanRevisionConflictError();
+        }
+        const result = updateTrustedHelper(state.snapshot, helperId, {
+          ...values,
+          now: new Date().toISOString()
+        });
+        if (!result.ok) throw new Error(result.reason);
+        return { ...state, snapshot: result.snapshot };
+      });
+      returnFromPlanScreen('/helpers');
     });
-
-    if (!result.ok) {
-      return;
-    }
-
-    await saveTrustDataSnapshot(result.snapshot);
-    router.replace('/helpers' as never);
-  };
 
   return (
     <HelperFormScreen
       copy={copy}
       initialValues={initialValues}
-      onBack={() => router.back()}
+      onBack={() => returnFromPlanScreen('/helpers')}
+      onReload={
+        conflict
+          ? () => {
+              setBaseline(live);
+              setConflict(false);
+              useCommandFeedback.setState({ message: null });
+            }
+          : void 0
+      }
       onSubmit={handleSubmit}
     />
   );

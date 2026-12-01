@@ -12,7 +12,8 @@ export type LocalReadinessGap =
   | 'no-active-items'
   | 'no-active-helpers'
   | 'items-without-active-helper'
-  | 'trigger-paused-or-not-rehearsed';
+  | 'items-without-guidance'
+  | 'rule-unconfirmed';
 
 export type LocalReadinessNextAction =
   | 'create-item'
@@ -24,6 +25,7 @@ export type LocalReadinessNextAction =
 export interface ILocalReadinessCounts {
   activeItemCount: number;
   activeHelperCount: number;
+  missingGuidanceCount: number;
   coveredItemCount: number;
   uncoveredItemCount: number;
 }
@@ -59,7 +61,10 @@ const mapGapsToActions = (
 ): ILocalReadinessNextAction[] => {
   const actions: ILocalReadinessNextAction[] = [];
 
-  if (gaps.includes('items-without-active-helper')) {
+  if (
+    gaps.includes('items-without-active-helper') ||
+    gaps.includes('items-without-guidance')
+  ) {
     actions.push({ id: 'review-item-assignments' });
   }
 
@@ -71,7 +76,7 @@ const mapGapsToActions = (
     actions.push({ id: 'create-helper' });
   }
 
-  if (gaps.includes('trigger-paused-or-not-rehearsed')) {
+  if (gaps.includes('rule-unconfirmed')) {
     actions.push({ id: 'review-trigger-rehearsal' });
   }
 
@@ -88,9 +93,10 @@ export const deriveLocalReadinessSummary = (
     item.helperIds.some(helperId => activeHelperIds.has(helperId))
   ).length;
   const uncoveredItemCount = activeItems.length - coveredItemCount;
-  const triggerComplete =
-    snapshot.triggerPolicy.missingStateEnabled &&
-    snapshot.triggerPolicy.simulationEnabled;
+  const missingGuidanceCount = activeItems.filter(
+    item => !item.summary.trim()
+  ).length;
+  const triggerComplete = snapshot.triggerPolicy.confirmed === true;
   const gaps: LocalReadinessGap[] = [];
 
   if (activeItems.length === 0) {
@@ -105,8 +111,12 @@ export const deriveLocalReadinessSummary = (
     gaps.push('items-without-active-helper');
   }
 
+  if (missingGuidanceCount > 0) {
+    gaps.push('items-without-guidance');
+  }
+
   if (!triggerComplete) {
-    gaps.push('trigger-paused-or-not-rehearsed');
+    gaps.push('rule-unconfirmed');
   }
 
   const status: LocalReadinessStatus =
@@ -123,11 +133,14 @@ export const deriveLocalReadinessSummary = (
     counts: {
       activeItemCount: activeItems.length,
       activeHelperCount: activeHelpers.length,
+      missingGuidanceCount,
       coveredItemCount,
       uncoveredItemCount
     },
     sections: {
-      items: createSection(activeItems.length > 0),
+      items: createSection(
+        activeItems.length > 0 && missingGuidanceCount === 0
+      ),
       helpers: createSection(activeHelpers.length > 0),
       assignments: createSection(
         activeItems.length > 0 && uncoveredItemCount === 0

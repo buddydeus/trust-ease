@@ -1,178 +1,59 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
-
 import { fireEvent, render, screen, waitFor } from '../../support/render-app';
+import { TriggerStateScreen } from '../../../src/pages/trigger-state/TriggerStateScreen';
+import { createDefaultTrustDataSnapshot } from '../../../src/store/trust/defaults';
 
-jest.mock('expo-router', () => ({
-  router: {
-    back: jest.fn()
-  }
-}));
+const policy = createDefaultTrustDataSnapshot().triggerPolicy;
 
-import { router } from 'expo-router';
-
-import TriggerStateRoute from '../../../src/app/my/trigger-state';
-import zhCN from '../../../src/locals/zh-CN.json';
-import {
-  type ITriggerStateScreenViewModel,
-  TriggerStateScreen
-} from '../../../src/pages/trigger-state/TriggerStateScreen';
-import {
-  createDefaultTrustDataSnapshot,
-  loadTrustDataSnapshot,
-  saveTrustDataSnapshot
-} from '../../../src/store/trust';
-
-const baseViewModel: ITriggerStateScreenViewModel = {
-  checkInIntervalDays: 1,
-  missedCheckInThreshold: 3,
-  missingStateEnabled: true,
-  simulationEnabled: false,
-  status: 'normal',
-  nextAction: 'run-rehearsal',
-  isLocalOnly: true
-};
-
-beforeEach(async () => {
-  await AsyncStorage.clear();
-  (router.back as jest.Mock).mockClear();
-});
-
-test('renders local trigger policy status without immediate-execution copy', () => {
-  render(<TriggerStateScreen viewModel={baseViewModel} />);
-
-  expect(screen.getByText(zhCN['triggerState.title'])).toBeTruthy();
-  expect(screen.getByText(zhCN['triggerState.policySummary'])).toBeTruthy();
-  expect(screen.getByText('1')).toBeTruthy();
-  expect(screen.getByText('3')).toBeTruthy();
-  expect(screen.getByText(zhCN['triggerState.status.normal'])).toBeTruthy();
-  expect(screen.getByText(zhCN['triggerState.localOnlyNotice'])).toBeTruthy();
-  expect(screen.queryByText('死亡 = 3 次未申报')).toBeNull();
-  expect(screen.queryByText('Death = 3 missed check-ins')).toBeNull();
-});
-
-test('renders rehearsal, pause, resume, and reset actions', () => {
-  const onStartSimulation = jest.fn();
-  const onPause = jest.fn();
-  const onResume = jest.fn();
-  const onResetSimulation = jest.fn();
-
+test('rule edits stay local until explicitly confirmed; positive whole numbers only', async () => {
+  const save = jest.fn();
   render(
     <TriggerStateScreen
-      viewModel={{
-        ...baseViewModel,
-        status: 'paused',
-        missingStateEnabled: false,
-        simulationEnabled: true
-      }}
-      onPause={onPause}
-      onResetSimulation={onResetSimulation}
-      onResume={onResume}
-      onStartSimulation={onStartSimulation}
+      policy={policy}
+      onConfirm={save}
+      onToggle={jest.fn()}
+      onBack={jest.fn()}
     />
   );
-
-  fireEvent.press(screen.getByText(zhCN['triggerState.action.rehearse']));
-  fireEvent.press(screen.getByText(zhCN['triggerState.action.pause']));
-  fireEvent.press(screen.getByText(zhCN['triggerState.action.resume']));
-  fireEvent.press(screen.getByText(zhCN['triggerState.action.reset']));
-
-  expect(onStartSimulation).toHaveBeenCalledTimes(1);
-  expect(onPause).toHaveBeenCalledTimes(1);
-  expect(onResume).toHaveBeenCalledTimes(1);
-  expect(onResetSimulation).toHaveBeenCalledTimes(1);
+  const period = screen.getByLabelText('报平安周期（天）');
+  fireEvent.changeText(period, '1.5');
+  fireEvent.press(screen.getByText('确认规则'));
+  expect(save).not.toHaveBeenCalled();
+  expect(screen.getByText('请输入大于零的整数。')).toBeTruthy();
+  fireEvent.changeText(period, '7');
+  expect(save).not.toHaveBeenCalled();
+  fireEvent.press(screen.getByText('确认规则'));
+  await waitFor(() => expect(save).toHaveBeenCalledWith(7, 3, false));
 });
 
-test('trigger state screen exposes a back action when provided', () => {
-  const onBack = jest.fn();
-
-  render(<TriggerStateScreen onBack={onBack} viewModel={baseViewModel} />);
-
-  fireEvent.press(
-    screen.getByRole('button', { name: zhCN['navigation.back'] })
+test('unconfirmed rules can be explicitly confirmed and enabled together', async () => {
+  const save = jest.fn();
+  render(
+    <TriggerStateScreen
+      policy={policy}
+      onConfirm={save}
+      onToggle={jest.fn()}
+      onBack={jest.fn()}
+    />
   );
-
-  expect(onBack).toHaveBeenCalledTimes(1);
+  fireEvent.press(screen.getByText('确认并启用'));
+  await waitFor(() => expect(save).toHaveBeenCalledWith(1, 3, true));
 });
 
-test('renders every local simulation status with a next action', () => {
-  const statuses: Array<ITriggerStateScreenViewModel['status']> = [
-    'normal',
-    'paused',
-    'warning',
-    'waiting-confirmation',
-    'simulated-review'
-  ];
-
-  statuses.forEach(status => {
-    render(
-      <TriggerStateScreen
-        viewModel={{
-          ...baseViewModel,
-          status
-        }}
-      />
-    );
-
-    expect(
-      screen.getByText(zhCN[`triggerState.status.${status}`])
-    ).toBeTruthy();
-    expect(
-      screen.getAllByText(zhCN['triggerState.nextActionLabel']).length
-    ).toBeGreaterThan(0);
-  });
-});
-
-test('trigger-state route loads local policy and persists pause/resume/rehearsal actions', async () => {
-  const snapshot = {
-    ...createDefaultTrustDataSnapshot(),
-    triggerPolicy: {
-      missedCheckInThreshold: 4,
-      checkInIntervalDays: 2,
-      missingStateEnabled: true,
-      simulationEnabled: false,
-      updatedAt: '2026-06-05T08:00:00.000Z'
-    },
-    updatedAt: '2026-06-05T08:00:00.000Z'
-  };
-
-  await saveTrustDataSnapshot(snapshot);
-
-  render(<TriggerStateRoute />);
-
-  await waitFor(() => {
-    expect(screen.getByText('2')).toBeTruthy();
-    expect(screen.getByText('4')).toBeTruthy();
-  });
-
-  fireEvent.press(screen.getByText(zhCN['triggerState.action.pause']));
-
-  await waitFor(async () => {
-    expect(
-      (await loadTrustDataSnapshot()).triggerPolicy.missingStateEnabled
-    ).toBe(false);
-  });
-
-  fireEvent.press(screen.getByText(zhCN['triggerState.action.resume']));
-
-  await waitFor(async () => {
-    expect(
-      (await loadTrustDataSnapshot()).triggerPolicy.missingStateEnabled
-    ).toBe(true);
-  });
-
-  fireEvent.press(screen.getByText(zhCN['triggerState.action.rehearse']));
-
-  await waitFor(async () => {
-    expect(
-      (await loadTrustDataSnapshot()).triggerPolicy.simulationEnabled
-    ).toBe(true);
-  });
-
-  fireEvent.press(screen.getByText(zhCN['triggerState.action.reset']));
-
-  await waitFor(async () => {
-    expect(
-      (await loadTrustDataSnapshot()).triggerPolicy.simulationEnabled
-    ).toBe(false);
-  });
+test('cancelled edits retain original policy and can be paused independently', async () => {
+  const save = jest.fn();
+  const toggle = jest.fn();
+  render(
+    <TriggerStateScreen
+      policy={{ ...policy, confirmed: true, missingStateEnabled: true }}
+      onConfirm={save}
+      onToggle={toggle}
+      onBack={jest.fn()}
+    />
+  );
+  fireEvent.press(screen.getByText('编辑规则'));
+  fireEvent.changeText(screen.getByLabelText('报平安周期（天）'), '7');
+  fireEvent.press(screen.getByText('取消编辑'));
+  expect(save).not.toHaveBeenCalled();
+  fireEvent.press(screen.getByText('暂停提醒'));
+  await waitFor(() => expect(toggle).toHaveBeenCalledWith(false));
 });

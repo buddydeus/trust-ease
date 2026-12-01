@@ -7,14 +7,6 @@ test('renders language preferences section on my screen', () => {
     <MyScreen
       copy={{
         title: 'My',
-        statusLabel: 'Current status',
-        statusValue: 'Checked in today',
-        triggerStateTitle: 'Trigger status',
-        triggerStateSummary: 'Local warning and rehearsal settings',
-        helpersTitle: 'Trusted helpers',
-        helpersSummary: 'Manage local helpers and link them to important items',
-        identityTitle: 'Identity & Security',
-        identitySummary: 'Identity, password, and recovery options',
         languageTitle: 'Language',
         languageSummary: 'Follow system or choose manually',
         skinTitle: 'Style',
@@ -40,8 +32,6 @@ test('renders language preferences section on my screen', () => {
         skinPackageStateReady: 'Ready',
         skinPackageStateFailed: 'Temporarily unavailable',
         skinPackageStateIncompatible: 'Needs update or another style',
-        openTriggerState: 'Open trigger status',
-        openHelpers: 'Manage trusted helpers',
         followSystem: 'Follow System',
         simplifiedChinese: 'Simplified Chinese',
         traditionalChinese: 'Traditional Chinese',

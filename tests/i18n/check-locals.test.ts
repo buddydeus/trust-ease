@@ -75,12 +75,13 @@ test('detects locale key drift and unused baseline entries', () => {
       import { useI18n } from '../../src/i18n/useI18n';
 
       export function ReportScreen({ copy }: { copy: { title: string; primaryButton: string } }) {
-        const { getMessage } = useI18n();
+        const { getMessage: t } = useI18n();
+        const hintKey = 'dailyReport.description';
         const resolvedCopy = copy;
         return (
           <>
             <Text>{resolvedCopy.title}</Text>
-            <Text>{getMessage('dailyReport.description')}</Text>
+            <Text>{t(hintKey)}</Text>
             <Text>{resolvedCopy.primaryButton}</Text>
           </>
         );

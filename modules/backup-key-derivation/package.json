@@ -1,0 +1,6 @@
+{
+  "name": "trust-ease-backup-key-derivation",
+  "version": "1.0.0",
+  "private": true,
+  "description": "System PBKDF2 for the Trust Ease v2 backup format"
+}

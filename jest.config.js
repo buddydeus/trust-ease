@@ -7,6 +7,6 @@ module.exports = {
   },
   testPathIgnorePatterns: ['/node_modules/', '/.expo/'],
   transformIgnorePatterns: [
-    '/node_modules/(?!.*(?:react-native|@react-native|expo|@expo|react-navigation|@react-navigation|react-native-svg|native-base|@sentry/react-native|nativewind|react-native-css-interop))'
+    '/node_modules/(?!.*(?:@noble/hashes|react-native|@react-native|expo|@expo|react-navigation|@react-navigation|react-native-svg|native-base|@sentry/react-native|nativewind|react-native-css-interop))'
   ]
 };

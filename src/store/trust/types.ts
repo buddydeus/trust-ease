@@ -9,6 +9,7 @@ export interface ITrustItem {
   title: string;
   kind: TrustItemKind;
   summary: string;
+  fileClue?: string;
   helperIds: string[];
   status: TrustRecordStatus;
   createdAt: string;
@@ -37,6 +38,9 @@ export interface ILocalTriggerPolicy {
   checkInIntervalDays: number;
   missingStateEnabled: boolean;
   simulationEnabled: boolean;
+  confirmed?: boolean;
+  legacyReminderEnabled?: boolean;
+  legacySimulationEnabled?: boolean;
   updatedAt: string | null;
 }
 

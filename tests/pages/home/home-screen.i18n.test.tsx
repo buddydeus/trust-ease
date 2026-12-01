@@ -7,9 +7,7 @@ test('renders english home copy when english strings are passed in', () => {
   render(
     <HomeScreen
       summary={{
-        streakDays: 128,
-        offlineItemCount: 3,
-        onlineItemCount: 3,
+        activeItemCount: 3,
         isReportedToday: true,
         lastReportedAt: '2026-05-05T09:30:00.000Z'
       }}

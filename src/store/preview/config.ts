@@ -1,6 +1,5 @@
 import { Platform } from 'react-native';
 
-import { defaultHomeSummary, type HomeSummary } from '../../constants';
 import { SupportedLocales, type LocaleType } from '../../i18n/types';
 
 /**
@@ -16,11 +15,6 @@ export const isSupportedLocale = (
 };
 
 /**
- * 预览模式下支持的 `homeState` 取值。
- */
-export type PreviewHomeState = 'unreported';
-
-/**
  * 从 `?preview=1` 解析出的截图自动化标志（仅 Web 有意义）。
  */
 export interface PreviewConfig {
@@ -30,27 +24,12 @@ export interface PreviewConfig {
   locale: LocaleType | null;
   /** 合法时强制使用的初始路由；否则为 `null`。 */
   route: string | null;
-  /** 可选的首页摘要变体；否则为 `null`。 */
-  homeState: PreviewHomeState | null;
 }
 
 const DEFAULT_PREVIEW_CONFIG: PreviewConfig = {
   enabled: false,
   locale: null,
-  route: null,
-  homeState: null
-};
-
-/**
- * `homeState` 查询参数的类型守卫。
- *
- * @param value - 原始查询串或 `null`。
- * @returns 是否为受支持的 `PreviewHomeState`。
- */
-const isPreviewHomeState = (
-  value: string | null
-): value is PreviewHomeState => {
-  return value === 'unreported';
+  route: null
 };
 
 /**
@@ -88,13 +67,11 @@ export const getPreviewConfigFromSearch = (search: string): PreviewConfig => {
 
   const localeParam = params.get('locale');
   const routeParam = params.get('route');
-  const homeStateParam = params.get('homeState');
 
   return {
     enabled: true,
     locale: isSupportedLocale(localeParam) ? localeParam : null,
-    route: isPreviewRoute(routeParam) ? routeParam : null,
-    homeState: isPreviewHomeState(homeStateParam) ? homeStateParam : null
+    route: isPreviewRoute(routeParam) ? routeParam : null
   };
 };
 
@@ -109,26 +86,4 @@ export const getPreviewConfig = (): PreviewConfig => {
   }
 
   return getPreviewConfigFromSearch(window.location.search);
-};
-
-/**
- * 按预览 `homeState` 构造首页摘要覆盖。
- *
- * @param homeState - 预览变体；为 `null` 时仅克隆默认摘要。
- * @returns 对应变体后的 `HomeSummary` 浅拷贝。
- */
-export const getPreviewHomeSummary = (
-  homeState: PreviewHomeState | null
-): HomeSummary => {
-  if (homeState === 'unreported') {
-    return {
-      ...defaultHomeSummary,
-      offlineItemCount: 0,
-      onlineItemCount: 0,
-      isReportedToday: false,
-      lastReportedAt: null
-    };
-  }
-
-  return { ...defaultHomeSummary };
 };

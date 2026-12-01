@@ -3,6 +3,7 @@
  * 便于测试与截图时保持确定性。
  */
 import { memo } from 'react';
+import { ScrollView } from 'react-native';
 
 import { type HomeSummary } from '../../constants';
 import { useI18n } from '../../i18n';
@@ -95,6 +96,10 @@ export interface IHomeScreenProps {
   summary: HomeSummary;
   /** 可选本地化文案；省略时使用内置默认。 */
   copy?: HomeScreenCopy;
+  statusText?: string;
+  dueText?: string;
+  gapText?: string;
+  onReport?: () => void;
   readiness?: ILocalReadinessSummary;
   readinessCopy?: IHomeReadinessCopy;
   onReadinessAction?: (action: LocalReadinessNextAction) => void;
@@ -102,7 +107,8 @@ export interface IHomeScreenProps {
 
 const formatReportTime = (
   value: string | null | undefined,
-  fallback: string
+  fallback: string,
+  locale: string
 ): string => {
   if (!value) {
     return fallback;
@@ -114,10 +120,13 @@ const formatReportTime = (
     return fallback;
   }
 
-  const hour = String(date.getHours()).padStart(2, '0');
-  const minute = String(date.getMinutes()).padStart(2, '0');
-
-  return `${hour}:${minute}`;
+  return date.toLocaleString(locale, {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit'
+  });
 };
 
 /**
@@ -127,8 +136,18 @@ const formatReportTime = (
  * @returns 已 memo 的首页元素。
  */
 export const HomeScreen = memo<IHomeScreenProps>(
-  ({ summary, copy, readiness, readinessCopy, onReadinessAction }) => {
-    const { getMessage } = useI18n();
+  ({
+    summary,
+    copy,
+    readiness,
+    readinessCopy,
+    onReadinessAction,
+    onReport,
+    gapText,
+    statusText,
+    dueText
+  }) => {
+    const { getMessage, locale } = useI18n();
     const resolvedCopy = {
       statusLabel: copy?.statusLabel || getMessage('home.statusLabel'),
       heroTitle: copy?.heroTitle || getMessage('home.heroTitle'),
@@ -148,9 +167,11 @@ export const HomeScreen = memo<IHomeScreenProps>(
       dailyStatusViewAction:
         copy?.dailyStatusViewAction || getMessage('home.dailyStatus.viewAction')
     };
-    const dailyStatusText = summary.isReportedToday
-      ? resolvedCopy.dailyStatusCompleted
-      : resolvedCopy.dailyStatusPending;
+    const dailyStatusText =
+      statusText ??
+      (summary.isReportedToday
+        ? resolvedCopy.dailyStatusCompleted
+        : resolvedCopy.dailyStatusPending);
     const firstAction = readiness?.nextActions[0]?.id;
     const firstActionLabel = firstAction
       ? readinessCopy?.actionLabels[firstAction]
@@ -160,7 +181,7 @@ export const HomeScreen = memo<IHomeScreenProps>(
         ? readinessCopy.statusLabels[readiness.status]
         : resolvedCopy.heroTitle;
     const itemCount =
-      readiness?.counts.activeItemCount ?? summary.offlineItemCount;
+      readiness?.counts.activeItemCount ?? summary.activeItemCount;
     const helperCount = readiness?.counts.activeHelperCount ?? 0;
     const triggerStatus =
       readiness && readinessCopy
@@ -197,82 +218,87 @@ export const HomeScreen = memo<IHomeScreenProps>(
 
     return (
       <HomeAppScreen>
-        <HomeHeaderKicker>{resolvedCopy.statusLabel}</HomeHeaderKicker>
-        <HomeHeaderTitle>{dailyStatusText}</HomeHeaderTitle>
-        <HomeHeaderBody>{resolvedCopy.heroBody}</HomeHeaderBody>
+        <ScrollView contentContainerStyle={{ paddingBottom: 12 }}>
+          <HomeHeaderKicker>{resolvedCopy.statusLabel}</HomeHeaderKicker>
+          <HomeHeaderTitle>{dailyStatusText}</HomeHeaderTitle>
+          <HomeHeaderBody>{resolvedCopy.heroBody}</HomeHeaderBody>
 
-        <HomeStatusCard>
-          <HomeStatusLabel>
-            {resolvedCopy.dailyStatusLastReport}
-          </HomeStatusLabel>
-          <HomeDailyStatusText>{dailyStatusText}</HomeDailyStatusText>
-          <HomeDailyMetaText>
-            {formatReportTime(
-              summary.lastReportedAt,
-              resolvedCopy.dailyStatusNoRecord
-            )}
-          </HomeDailyMetaText>
-          <HomeStatusCta accessibilityRole="button">
-            <HomeStatusCtaText>
-              {resolvedCopy.dailyStatusViewAction}
-            </HomeStatusCtaText>
-          </HomeStatusCta>
-        </HomeStatusCard>
+          <HomeStatusCard>
+            <HomeStatusLabel>
+              {resolvedCopy.dailyStatusLastReport}
+            </HomeStatusLabel>
+            <HomeDailyStatusText>{dailyStatusText}</HomeDailyStatusText>
+            <HomeDailyMetaText>
+              {formatReportTime(
+                summary.lastReportedAt,
+                resolvedCopy.dailyStatusNoRecord,
+                locale
+              )}
+            </HomeDailyMetaText>
+            {dueText ? <HomeDailyMetaText>{dueText}</HomeDailyMetaText> : null}
+            <HomeStatusCta accessibilityRole="button" onPress={onReport}>
+              <HomeStatusCtaText>
+                {resolvedCopy.dailyStatusViewAction}
+              </HomeStatusCtaText>
+            </HomeStatusCta>
+          </HomeStatusCard>
 
-        {readiness && readinessCopy ? (
-          <HomeNextCard>
-            <HomeNextLabel>{readinessCopy.heading}</HomeNextLabel>
-            <HomeNextTitle>{readinessStatus}</HomeNextTitle>
-            <HomeNextBody>{readinessCopy.localOnlyNotice}</HomeNextBody>
-            {firstAction && firstActionLabel ? (
-              <HomePrimaryButton
-                accessibilityRole="button"
-                onPress={() => onReadinessAction?.(firstAction)}
-              >
-                <HomePrimaryButtonText>
-                  {firstActionLabel}
-                </HomePrimaryButtonText>
-              </HomePrimaryButton>
-            ) : null}
-          </HomeNextCard>
-        ) : null}
+          {readiness && readinessCopy ? (
+            <HomeNextCard>
+              <HomeNextLabel>{readinessCopy.heading}</HomeNextLabel>
+              <HomeNextTitle>{readinessStatus}</HomeNextTitle>
+              {gapText ? <HomeNextBody>{gapText}</HomeNextBody> : null}
+              <HomeNextBody>{readinessCopy.localOnlyNotice}</HomeNextBody>
+              {firstAction && firstActionLabel ? (
+                <HomePrimaryButton
+                  accessibilityRole="button"
+                  onPress={() => onReadinessAction?.(firstAction)}
+                >
+                  <HomePrimaryButtonText>
+                    {firstActionLabel}
+                  </HomePrimaryButtonText>
+                </HomePrimaryButton>
+              ) : null}
+            </HomeNextCard>
+          ) : null}
 
-        <HomeQuickGroup>
-          <HomeSectionCaption>{resolvedCopy.streakLabel}</HomeSectionCaption>
-          <HomeQuickRow
-            accessibilityRole="button"
-            onPress={() => onReadinessAction?.('review-item-assignments')}
-          >
-            <HomeQuickIcon>事</HomeQuickIcon>
-            <HomeQuickText>
-              <HomeQuickTitle>{quickItemTitle}</HomeQuickTitle>
-              <HomeQuickMeta>{quickItemMeta}</HomeQuickMeta>
-            </HomeQuickText>
-            <HomeChevron>›</HomeChevron>
-          </HomeQuickRow>
-          <HomeQuickRow
-            accessibilityRole="button"
-            onPress={() => onReadinessAction?.('create-helper')}
-          >
-            <HomeQuickIcon>人</HomeQuickIcon>
-            <HomeQuickText>
-              <HomeQuickTitle>{quickHelperTitle}</HomeQuickTitle>
-              <HomeQuickMeta>{quickHelperMeta}</HomeQuickMeta>
-            </HomeQuickText>
-            <HomeChevron>›</HomeChevron>
-          </HomeQuickRow>
-          <HomeQuickRow
-            accessibilityRole="button"
-            onPress={() => onReadinessAction?.('review-trigger-rehearsal')}
-          >
-            <HomeQuickIcon>态</HomeQuickIcon>
-            <HomeQuickText>
-              <HomeQuickTitle>{quickTriggerTitle}</HomeQuickTitle>
-              <HomeQuickMeta>{triggerStatus}</HomeQuickMeta>
-            </HomeQuickText>
-            <HomeChevron>›</HomeChevron>
-          </HomeQuickRow>
-        </HomeQuickGroup>
+          <HomeQuickGroup>
+            <HomeSectionCaption>{resolvedCopy.streakLabel}</HomeSectionCaption>
+            <HomeQuickRow
+              accessibilityRole="button"
+              onPress={() => onReadinessAction?.('review-item-assignments')}
+            >
+              <HomeQuickIcon>≡</HomeQuickIcon>
+              <HomeQuickText>
+                <HomeQuickTitle>{quickItemTitle}</HomeQuickTitle>
+                <HomeQuickMeta>{quickItemMeta}</HomeQuickMeta>
+              </HomeQuickText>
+              <HomeChevron>›</HomeChevron>
+            </HomeQuickRow>
+            <HomeQuickRow
+              accessibilityRole="button"
+              onPress={() => onReadinessAction?.('create-helper')}
+            >
+              <HomeQuickIcon>◎</HomeQuickIcon>
+              <HomeQuickText>
+                <HomeQuickTitle>{quickHelperTitle}</HomeQuickTitle>
+                <HomeQuickMeta>{quickHelperMeta}</HomeQuickMeta>
+              </HomeQuickText>
+              <HomeChevron>›</HomeChevron>
+            </HomeQuickRow>
+            <HomeQuickRow
+              accessibilityRole="button"
+              onPress={() => onReadinessAction?.('review-trigger-rehearsal')}
+            >
+              <HomeQuickIcon>◷</HomeQuickIcon>
+              <HomeQuickText>
+                <HomeQuickTitle>{quickTriggerTitle}</HomeQuickTitle>
+                <HomeQuickMeta>{triggerStatus}</HomeQuickMeta>
+              </HomeQuickText>
+              <HomeChevron>›</HomeChevron>
+            </HomeQuickRow>
+          </HomeQuickGroup>
+        </ScrollView>
       </HomeAppScreen>
     );
   }

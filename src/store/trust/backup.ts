@@ -1,343 +1,245 @@
-import {
-  getActiveTrustedHelpers,
-  getActiveTrustItems,
-  getArchivedTrustItems
-} from './selectors';
-import { parseTrustDataSnapshot } from './storage';
-import { type ITrustDataSnapshot, TRUST_DATA_SCHEMA_VERSION } from './types';
+import type * as BackupCrypto from './backupCrypto';
+import { readEncryptedHeader, type IEncryptedBackup } from './backupEnvelope';
+import { decodeLegacyTrustSnapshot } from './migration';
+import type { IPlanState } from './repository';
+import type { ITrustDataSnapshot } from './types';
 
-export const LOCAL_TRUST_BACKUP_PRODUCT = 'trust-ease';
-export const LOCAL_TRUST_BACKUP_SCHEMA_VERSION = 1;
-
-export type LocalTrustBackupImportError =
-  | 'malformed-json'
-  | 'invalid-envelope'
-  | 'unsupported-backup-version'
-  | 'unsupported-trust-version'
-  | 'invalid-snapshot';
-
-export type LocalTrustBackupFileError =
-  | 'cancelled'
-  | 'read-failed'
-  | 'write-failed';
-
-export interface ILocalTrustBackupEnvelope {
-  product: typeof LOCAL_TRUST_BACKUP_PRODUCT;
-  backupSchemaVersion: typeof LOCAL_TRUST_BACKUP_SCHEMA_VERSION;
+interface IBackupWriteInput {
+  fileName: string;
+  content: string;
+}
+export interface ILocalTrustBackupFileAdapter {
+  writeBackup(
+    input: IBackupWriteInput
+  ): Promise<{ ok: true; uri: string } | { ok: false; reason: 'write-failed' }>;
+  readBackup(): Promise<
+    | { ok: true; content: string }
+    | { ok: false; reason: 'cancelled' | 'read-failed' }
+  >;
+}
+export interface IDecodedBackup {
+  version: 1 | 2;
   exportedAt: string;
-  trustDataSchemaVersion: typeof TRUST_DATA_SCHEMA_VERSION;
   snapshot: ITrustDataSnapshot;
 }
-
 export interface ILocalTrustBackupPreview {
   exportedAt: string;
+  revision: number;
+  interval: number;
+  threshold: number;
+  confirmed: boolean;
+  timing: 'continue' | 'pause' | 'paused';
   activeItemCount: number;
   archivedItemCount: number;
   activeHelperCount: number;
   archivedHelperCount: number;
-  missingStateEnabled: boolean;
-  simulationEnabled: boolean;
-  willReplaceCurrentData: true;
 }
-
-export type LocalTrustBackupParseResult =
-  | {
-      ok: true;
-      envelope: ILocalTrustBackupEnvelope;
-      snapshot: ITrustDataSnapshot;
-      preview: ILocalTrustBackupPreview;
-    }
-  | {
-      ok: false;
-      reason: LocalTrustBackupImportError;
-    };
-
-export interface ISerializeLocalTrustBackupOptions {
-  exportedAt?: string;
-}
-
-export type LocalTrustBackupWriteResult =
-  | {
-      ok: true;
-      uri: string;
-    }
-  | {
-      ok: false;
-      reason: 'write-failed';
-    };
-
-export type LocalTrustBackupReadResult =
-  | {
-      ok: true;
-      content: string;
-    }
-  | {
-      ok: false;
-      reason: 'cancelled' | 'read-failed';
-    };
-
-export interface ILocalTrustBackupWriteInput {
-  fileName: string;
-  content: string;
-}
-
-export interface ILocalTrustBackupFileAdapter {
-  writeBackup: (
-    input: ILocalTrustBackupWriteInput
-  ) => Promise<LocalTrustBackupWriteResult>;
-  readBackup: () => Promise<LocalTrustBackupReadResult>;
-}
-
-export interface IExportLocalTrustBackupOptions {
-  loadSnapshot: () => Promise<ITrustDataSnapshot>;
-  writeBackup: (
-    input: ILocalTrustBackupWriteInput
-  ) => Promise<LocalTrustBackupWriteResult>;
-  exportedAt?: string;
-}
-
-export interface IPreviewLocalTrustBackupImportOptions {
-  readBackup: () => Promise<LocalTrustBackupReadResult>;
-}
-
-export interface IConfirmLocalTrustBackupImportOptions {
-  snapshot: ITrustDataSnapshot;
-  saveSnapshot: (snapshot: ITrustDataSnapshot) => Promise<void>;
-}
-
-export type ExportLocalTrustBackupResult = LocalTrustBackupWriteResult;
-
-export type PreviewLocalTrustBackupImportResult =
-  | LocalTrustBackupParseResult
-  | {
-      ok: false;
-      reason: 'cancelled' | 'read-failed';
-    };
-
-export type ConfirmLocalTrustBackupImportResult =
-  | {
-      ok: true;
-    }
-  | {
-      ok: false;
-      reason: 'save-failed';
-    };
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
-
-const toCanonical = (value: unknown): unknown => {
-  if (Array.isArray(value)) {
-    return value.map(toCanonical);
+const record = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
+const isDate = (value: unknown): value is string =>
+  typeof value === 'string' && Number.isFinite(Date.parse(value));
+const parseJson = (raw: string): unknown => {
+  try {
+    return JSON.parse(raw);
+  } catch {
+    throw new Error('malformed-json');
   }
-
-  if (!isRecord(value)) {
-    return value;
-  }
-
-  return Object.keys(value)
-    .sort()
-    .reduce<Record<string, unknown>>((result, key) => {
-      result[key] = toCanonical(value[key]);
-
-      return result;
-    }, {});
 };
-
-const canonicalStringify = (value: unknown): string =>
-  JSON.stringify(toCanonical(value));
-
-const parseSupportedSnapshot = (value: unknown): ITrustDataSnapshot | null => {
-  const parsed = parseTrustDataSnapshot(value);
-
-  return canonicalStringify(parsed) === canonicalStringify(value)
-    ? parsed
-    : null;
-};
-
-export const deriveLocalTrustBackupPreview = (
-  envelope: ILocalTrustBackupEnvelope
-): ILocalTrustBackupPreview => {
-  const activeItems = getActiveTrustItems(envelope.snapshot);
-  const archivedItems = getArchivedTrustItems(envelope.snapshot);
-  const activeHelpers = getActiveTrustedHelpers(envelope.snapshot);
-  const archivedHelpers = envelope.snapshot.helpers.filter(
-    helper => helper.status === 'archived'
-  );
-
-  return {
-    exportedAt: envelope.exportedAt,
-    activeItemCount: activeItems.length,
-    archivedItemCount: archivedItems.length,
-    activeHelperCount: activeHelpers.length,
-    archivedHelperCount: archivedHelpers.length,
-    missingStateEnabled: envelope.snapshot.triggerPolicy.missingStateEnabled,
-    simulationEnabled: envelope.snapshot.triggerPolicy.simulationEnabled,
-    willReplaceCurrentData: true
-  };
-};
-
-export const serializeLocalTrustBackup = (
-  snapshot: ITrustDataSnapshot,
-  options: ISerializeLocalTrustBackupOptions = {}
-): string => {
-  const parsedSnapshot = parseSupportedSnapshot(snapshot);
-
-  if (!parsedSnapshot) {
-    throw new Error('Invalid local trust snapshot');
-  }
-
-  const envelope: ILocalTrustBackupEnvelope = {
-    product: LOCAL_TRUST_BACKUP_PRODUCT,
-    backupSchemaVersion: LOCAL_TRUST_BACKUP_SCHEMA_VERSION,
-    exportedAt: options.exportedAt || new Date().toISOString(),
-    trustDataSchemaVersion: TRUST_DATA_SCHEMA_VERSION,
-    snapshot: parsedSnapshot
-  };
-
-  return JSON.stringify(envelope, null, 2);
-};
-
-export const parseLocalTrustBackup = (
+interface ILegacyBackupHeader {
+  backupSchemaVersion: 1;
+  exportedAt: unknown;
+  trustDataSchemaVersion: unknown;
+  snapshot: unknown;
+}
+export const inspectBackup = (
   raw: string
-): LocalTrustBackupParseResult => {
-  let parsed: unknown;
-
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    return {
-      ok: false,
-      reason: 'malformed-json'
-    };
-  }
-
-  if (!isRecord(parsed)) {
-    return {
-      ok: false,
-      reason: 'invalid-envelope'
-    };
-  }
-
-  if (parsed.product !== LOCAL_TRUST_BACKUP_PRODUCT) {
-    return {
-      ok: false,
-      reason: 'invalid-envelope'
-    };
-  }
-
-  if (parsed.backupSchemaVersion !== LOCAL_TRUST_BACKUP_SCHEMA_VERSION) {
-    return {
-      ok: false,
-      reason: 'unsupported-backup-version'
-    };
-  }
-
-  if (
-    parsed.trustDataSchemaVersion !== TRUST_DATA_SCHEMA_VERSION ||
-    !isRecord(parsed.snapshot) ||
-    parsed.snapshot.schemaVersion !== TRUST_DATA_SCHEMA_VERSION
-  ) {
-    return {
-      ok: false,
-      reason: 'unsupported-trust-version'
-    };
-  }
-
-  if (typeof parsed.exportedAt !== 'string') {
-    return {
-      ok: false,
-      reason: 'invalid-envelope'
-    };
-  }
-
-  const snapshot = parseSupportedSnapshot(parsed.snapshot);
-
-  if (!snapshot) {
-    return {
-      ok: false,
-      reason: 'invalid-snapshot'
-    };
-  }
-
-  const envelope: ILocalTrustBackupEnvelope = {
-    product: LOCAL_TRUST_BACKUP_PRODUCT,
-    backupSchemaVersion: LOCAL_TRUST_BACKUP_SCHEMA_VERSION,
-    exportedAt: parsed.exportedAt,
-    trustDataSchemaVersion: TRUST_DATA_SCHEMA_VERSION,
-    snapshot
-  };
-
+): IEncryptedBackup | ILegacyBackupHeader => {
+  const header = parseJson(raw);
+  if (!record(header) || header.product !== 'trust-ease')
+    throw new Error('invalid-envelope');
+  if (header.backupSchemaVersion !== 1 && header.backupSchemaVersion !== 2)
+    throw new Error('unsupported-backup-version');
+  if (header.backupSchemaVersion === 2) return readEncryptedHeader(header);
   return {
-    ok: true,
-    envelope,
-    snapshot,
-    preview: deriveLocalTrustBackupPreview(envelope)
+    backupSchemaVersion: 1,
+    exportedAt: header.exportedAt,
+    trustDataSchemaVersion: header.trustDataSchemaVersion,
+    snapshot: header.snapshot
   };
 };
 
-const createBackupFileName = (exportedAt: string): string =>
-  `trust-ease-backup-${exportedAt.replace(/[:.]/g, '-')}.json`;
-
-export const exportLocalTrustBackup = async ({
-  loadSnapshot,
-  writeBackup,
-  exportedAt
-}: IExportLocalTrustBackupOptions): Promise<ExportLocalTrustBackupResult> => {
-  const resolvedExportedAt = exportedAt || new Date().toISOString();
-  const snapshot = await loadSnapshot();
-  const content = serializeLocalTrustBackup(snapshot, {
-    exportedAt: resolvedExportedAt
+const decodeLegacy = (value: unknown): ITrustDataSnapshot => {
+  try {
+    return decodeLegacyTrustSnapshot(value);
+  } catch {
+    throw new Error('invalid-snapshot');
+  }
+};
+const readV2Payload = (payload: unknown): IDecodedBackup => {
+  if (
+    !record(payload) ||
+    !isDate(payload.exportedAt) ||
+    !record(payload.snapshot)
+  )
+    throw new Error('invalid-snapshot');
+  const raw = payload.snapshot;
+  const policy = raw.triggerPolicy;
+  if (
+    !record(policy) ||
+    typeof policy.confirmed !== 'boolean' ||
+    !Array.isArray(raw.items) ||
+    (policy.confirmed &&
+      (!Number.isSafeInteger(policy.checkInIntervalDays) ||
+        !Number.isSafeInteger(policy.missedCheckInThreshold)))
+  )
+    throw new Error('invalid-snapshot');
+  const clues = raw.items.map((item: unknown) => {
+    if (
+      !record(item) ||
+      ('fileClue' in item && typeof item.fileClue !== 'string')
+    )
+      throw new Error('invalid-snapshot');
+    return item.fileClue as string | undefined;
   });
-
-  try {
-    return await writeBackup({
-      fileName: createBackupFileName(resolvedExportedAt),
-      content
-    });
-  } catch {
-    return {
-      ok: false,
-      reason: 'write-failed'
-    };
-  }
+  const base = decodeLegacy({
+    ...raw,
+    items: raw.items.map(({ fileClue: _clue, ...item }) => item),
+    triggerPolicy: {
+      checkInIntervalDays: policy.checkInIntervalDays,
+      missedCheckInThreshold: policy.missedCheckInThreshold,
+      updatedAt: policy.updatedAt,
+      missingStateEnabled: false,
+      simulationEnabled: false
+    }
+  });
+  return {
+    version: 2,
+    exportedAt: payload.exportedAt,
+    snapshot: {
+      ...base,
+      items: base.items.map((item, i) =>
+        typeof clues[i] === 'undefined' ? item : { ...item, fileClue: clues[i] }
+      ),
+      triggerPolicy: {
+        ...base.triggerPolicy,
+        confirmed: policy.confirmed,
+        missingStateEnabled: false,
+        simulationEnabled: false
+      }
+    }
+  };
 };
 
-export const previewLocalTrustBackupImport = async ({
-  readBackup
-}: IPreviewLocalTrustBackupImportOptions): Promise<PreviewLocalTrustBackupImportResult> => {
-  let readResult: LocalTrustBackupReadResult;
-
-  try {
-    readResult = await readBackup();
-  } catch {
-    return {
-      ok: false,
-      reason: 'read-failed'
-    };
-  }
-
-  if (!readResult.ok) {
-    return readResult;
-  }
-
-  return parseLocalTrustBackup(readResult.content);
+export const createBackupFile = async (
+  snapshot: ITrustDataSnapshot,
+  passphrase: string,
+  exportedAt = new Date().toISOString()
+): Promise<IBackupWriteInput> => {
+  const { checkInIntervalDays, missedCheckInThreshold, updatedAt, confirmed } =
+    snapshot.triggerPolicy;
+  const payload = {
+    exportedAt,
+    snapshot: {
+      schemaVersion: snapshot.schemaVersion,
+      updatedAt: snapshot.updatedAt,
+      items: snapshot.items,
+      helpers: snapshot.helpers,
+      triggerPolicy: {
+        checkInIntervalDays,
+        missedCheckInThreshold,
+        updatedAt,
+        confirmed: confirmed === true
+      }
+    }
+  };
+  readV2Payload(payload);
+  // Keep native bindings out of startup and all unencrypted v1 reads.
+  const { sealBackup } = require('./backupCrypto') as typeof BackupCrypto;
+  const envelope = await sealBackup(JSON.stringify(payload), passphrase);
+  const fileId = envelope.salt
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/, '');
+  return {
+    fileName: `trust-ease-backup-${fileId}.json`,
+    content: JSON.stringify(envelope)
+  };
 };
 
-export const confirmLocalTrustBackupImport = async ({
-  snapshot,
-  saveSnapshot
-}: IConfirmLocalTrustBackupImportOptions): Promise<ConfirmLocalTrustBackupImportResult> => {
-  try {
-    await saveSnapshot(snapshot);
-
+export const decodeBackup = async (
+  raw: string,
+  passphrase = ''
+): Promise<IDecodedBackup> => {
+  const header = inspectBackup(raw);
+  if (header.backupSchemaVersion === 1) {
+    if (header.trustDataSchemaVersion !== 1)
+      throw new Error('unsupported-trust-version');
+    if (!isDate(header.exportedAt)) throw new Error('invalid-envelope');
     return {
-      ok: true
-    };
-  } catch {
-    return {
-      ok: false,
-      reason: 'save-failed'
+      version: 1,
+      exportedAt: header.exportedAt,
+      snapshot: decodeLegacy(header.snapshot)
     };
   }
+  const { openBackup } = require('./backupCrypto') as typeof BackupCrypto;
+  return readV2Payload(parseJson(await openBackup(header, passphrase)));
+};
+
+export const prepareImport = (
+  backup: IDecodedBackup,
+  current: IPlanState
+): ILocalTrustBackupPreview => {
+  const { items, helpers, triggerPolicy: incoming } = backup.snapshot;
+  const local = current.snapshot.triggerPolicy;
+  const sameConfirmedRule =
+    backup.version === 2 &&
+    incoming.confirmed === true &&
+    local.checkInIntervalDays === incoming.checkInIntervalDays &&
+    local.missedCheckInThreshold === incoming.missedCheckInThreshold;
+  const timing = !local.missingStateEnabled
+    ? 'paused'
+    : sameConfirmedRule
+      ? 'continue'
+      : 'pause';
+  const activeItemCount = items.filter(item => item.status === 'active').length;
+  const activeHelperCount = helpers.filter(
+    helper => helper.status === 'active'
+  ).length;
+  return {
+    exportedAt: backup.exportedAt,
+    revision: current.revision,
+    interval: incoming.checkInIntervalDays,
+    threshold: incoming.missedCheckInThreshold,
+    confirmed:
+      backup.version === 2 && incoming.confirmed === true && timing !== 'pause',
+    timing,
+    activeItemCount,
+    archivedItemCount: items.length - activeItemCount,
+    activeHelperCount,
+    archivedHelperCount: helpers.length - activeHelperCount
+  };
+};
+
+export const replacePlanFromImport = (
+  current: IPlanState,
+  backup: IDecodedBackup
+): IPlanState => {
+  const preview = prepareImport(backup, current);
+  const running = preview.timing === 'continue';
+  return {
+    ...current,
+    snapshot: {
+      ...backup.snapshot,
+      triggerPolicy: {
+        ...backup.snapshot.triggerPolicy,
+        missingStateEnabled: running,
+        simulationEnabled: false,
+        confirmed: preview.confirmed
+      }
+    },
+    device: {
+      ...current.device,
+      anchorDay: running ? current.device.anchorDay : null
+    }
+  };
 };

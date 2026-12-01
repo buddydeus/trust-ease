@@ -69,7 +69,3 @@ export const ReportHintText = styled(AppText)`
   line-height: 22px;
   text-align: center;
 `;
-
-export const ReportActionStack = styled(View)`
-  height: 1px;
-`;

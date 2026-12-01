@@ -106,38 +106,6 @@ function collectLocaleDiffs(localesDir) {
   return { baselineKeys, localeDiffs };
 }
 
-function getAliasMatches(source, section) {
-  const aliasPattern = new RegExp(`copy\\s*=\\s*\\{`, 'g');
-  const aliases = new Set(['messages']);
-  let match;
-
-  while ((match = aliasPattern.exec(source))) {
-    const before = source.slice(0, match.index);
-    const directAliases = ['copy'];
-
-    const copyAliasMatch = /(?:const|let|var)\s+(\w+)\s*=\s*copy\b/g;
-    let currentAlias;
-    while ((currentAlias = copyAliasMatch.exec(before))) {
-      directAliases.push(currentAlias[1]);
-    }
-
-    for (const directAlias of directAliases) {
-      aliases.add(directAlias);
-
-      const nestedAliasPattern = new RegExp(
-        `(?:const|let|var)\\s+(\\w+)\\s*=\\s*${directAlias}\\b`,
-        'g'
-      );
-      let nestedAlias;
-      while ((nestedAlias = nestedAliasPattern.exec(source))) {
-        aliases.add(nestedAlias[1]);
-      }
-    }
-  }
-
-  return aliases;
-}
-
 function escapeRegExp(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
@@ -168,6 +136,13 @@ function collectUsedBaselinePaths(rootDir, baselineKeys) {
   const usedPaths = new Set();
 
   for (const { source } of fileSources) {
+    // Hooks can pass a key via a ternary, an error mapping or a step table
+    // before calling getMessage. Enumerate complete literal keys in those modules.
+    if (/\buseI18n\s*\(\s*\)/u.test(source)) {
+      for (const match of source.matchAll(/(['"])([\w-]+(?:\.[\w-]+)+)\1/gu)) {
+        usedPaths.add(match[2]);
+      }
+    }
     for (const keyPath of baselineKeys) {
       if (isBaselinePathUsed(source, keyPath)) {
         usedPaths.add(keyPath);
@@ -176,7 +151,7 @@ function collectUsedBaselinePaths(rootDir, baselineKeys) {
     }
   }
 
-  return Array.from(usedPaths).sort();
+  return baselineKeys.filter(key => usedPaths.has(key)).sort();
 }
 
 function analyzeLocals(rootDir = process.cwd()) {

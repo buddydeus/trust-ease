@@ -24,7 +24,7 @@ test('loads locale dictionaries as flat key value maps', () => {
   expect(LOCALE_MESSAGES['zh-CN']['dailyReport.primaryAction']).toBe(
     '我今天一切正常'
   );
-  expect(LOCALE_MESSAGES['zh-TW']['items.title']).toBe('我的事項');
+  expect(LOCALE_MESSAGES['zh-TW']['items.title']).toBe('我的預案');
   expect(LOCALE_MESSAGES['en-US']['my.languageTitle']).toBe('Language');
   expect(LOCALE_MESSAGES['en-US']['my.skinTitle']).toBe('Style');
 });

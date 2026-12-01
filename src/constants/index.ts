@@ -3,5 +3,4 @@
  *
  * 视觉令牌见 `src/theme/tokens.js`（Tailwind 与 styled-components 共用）。
  */
-export * from './defines';
 export * from './types';

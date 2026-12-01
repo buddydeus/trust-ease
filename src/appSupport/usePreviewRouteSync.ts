@@ -7,6 +7,8 @@ type PreviewRoute =
   | '/report'
   | '/home'
   | '/items'
+  | '/helpers'
+  | '/plan/rehearsal'
   | '/items/new'
   | '/my'
   | '/my/trigger-state';
@@ -16,6 +18,8 @@ const previewRoutes = new Set<string>([
   '/report',
   '/home',
   '/items',
+  '/helpers',
+  '/plan/rehearsal',
   '/items/new',
   '/my',
   '/my/trigger-state'

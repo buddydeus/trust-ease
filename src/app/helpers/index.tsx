@@ -1,25 +1,27 @@
 import { router } from 'expo-router';
 
-import { memo, useEffect, useMemo, useState } from 'react';
+import { memo, useMemo } from 'react';
 
+import { returnFromPlanScreen } from '../../appSupport/returnFromPlanScreen';
+import { usePlanCommand } from '../../appSupport/usePlanCommand';
 import { useI18n } from '../../i18n';
 import {
   HelpersScreen,
   type IHelpersScreenHelper
 } from '../../pages/helpers/HelpersScreen';
 import {
-  type ITrustDataSnapshot,
   archiveTrustedHelper,
-  getActiveTrustedHelpers,
-  loadTrustDataSnapshot,
-  saveTrustDataSnapshot
+  getActiveTrustedHelpers
 } from '../../store/trust';
+import { changePlan, usePlanState } from '../../store/trust/repository';
 
 export interface IHelpersRouteProps {}
 
 const HelpersRoute = memo<IHelpersRouteProps>(() => {
   const { getMessage } = useI18n();
-  const [snapshot, setSnapshot] = useState<ITrustDataSnapshot | null>(null);
+  const plan = usePlanState();
+  const snapshot = plan?.snapshot;
+  const run = usePlanCommand();
 
   const copy = {
     title: getMessage('helpers.title'),
@@ -36,20 +38,6 @@ const HelpersRoute = memo<IHelpersRouteProps>(() => {
       email: getMessage('helpers.contactType.email')
     }
   };
-
-  useEffect(() => {
-    let mounted = true;
-
-    loadTrustDataSnapshot().then(loadedSnapshot => {
-      if (mounted) {
-        setSnapshot(loadedSnapshot);
-      }
-    });
-
-    return () => {
-      mounted = false;
-    };
-  }, []);
 
   const helpers = useMemo<IHelpersScreenHelper[]>(
     () =>
@@ -77,28 +65,25 @@ const HelpersRoute = memo<IHelpersRouteProps>(() => {
     } as never);
   };
 
-  const handleArchiveHelper = async (helperId: string) => {
-    const currentSnapshot = snapshot || (await loadTrustDataSnapshot());
-    const result = archiveTrustedHelper(
-      currentSnapshot,
-      helperId,
-      new Date().toISOString()
-    );
-
-    if (!result.ok) {
-      return;
-    }
-
-    await saveTrustDataSnapshot(result.snapshot);
-    setSnapshot(result.snapshot);
-  };
+  const handleArchiveHelper = (helperId: string) =>
+    run(async () => {
+      await changePlan(state => {
+        const result = archiveTrustedHelper(
+          state.snapshot,
+          helperId,
+          new Date().toISOString()
+        );
+        if (!result.ok) throw new Error(result.reason);
+        return { ...state, snapshot: result.snapshot };
+      }, plan?.revision);
+    });
 
   return (
     <HelpersScreen
       copy={copy}
       helpers={helpers}
       onArchiveHelper={handleArchiveHelper}
-      onBack={() => router.back()}
+      onBack={() => returnFromPlanScreen('/items')}
       onCreateHelper={handleCreateHelper}
       onEditHelper={handleEditHelper}
     />

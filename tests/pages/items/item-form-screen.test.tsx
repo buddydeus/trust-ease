@@ -1,11 +1,14 @@
+import { act } from '@testing-library/react-native';
 import { fireEvent, render, screen, waitFor } from '../../support/render-app';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 
 let mockSearchParams: Record<string, string> = {};
+
+jest.mock('expo-crypto', () => ({ randomUUID: () => 'new-test-item' }));
 
 jest.mock('expo-router', () => ({
   router: {
     back: jest.fn(),
+    canGoBack: jest.fn(() => true),
     push: jest.fn(),
     replace: jest.fn()
   },
@@ -26,9 +29,10 @@ import {
 
 beforeEach(async () => {
   mockSearchParams = {};
-  await AsyncStorage.clear();
+  await saveTrustDataSnapshot(createDefaultTrustDataSnapshot());
   (router.push as jest.Mock).mockClear();
   (router.back as jest.Mock).mockClear();
+  (router.canGoBack as jest.Mock).mockReturnValue(true);
   (router.replace as jest.Mock).mockClear();
 });
 
@@ -66,6 +70,15 @@ test('new item route exposes a back action', async () => {
   );
 
   expect(router.back).toHaveBeenCalledTimes(1);
+});
+
+test('returns directly opened item forms to the plan', async () => {
+  (router.canGoBack as jest.Mock).mockReturnValue(false);
+  render(<NewItemRoute />);
+  fireEvent.press(
+    await screen.findByRole('button', { name: zhCN['navigation.back'] })
+  );
+  expect(router.replace).toHaveBeenCalledWith('/items');
 });
 
 test('online item mode shows the online template without the old step copy', () => {
@@ -296,6 +309,7 @@ test('edit item route preloads and updates an existing local item', async () => 
     screen.getByRole('button', { name: zhCN['itemForm.saveAction'] })
   );
 
+  await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/items'));
   const stored = await loadTrustDataSnapshot();
   expect(stored.items[0]).toMatchObject({
     id: 'item-1',
@@ -304,5 +318,130 @@ test('edit item route preloads and updates an existing local item', async () => 
     helperIds: [],
     createdAt: '2026-06-05T08:00:00.000Z'
   });
-  expect(router.replace).toHaveBeenCalledWith('/items');
+});
+
+test('keeps a file location separate from handling instructions', () => {
+  const onSubmit = jest.fn();
+  render(<ItemFormScreen onSubmit={onSubmit} />);
+  fireEvent.changeText(
+    screen.getByPlaceholderText(zhCN['itemForm.titlePlaceholder']),
+    'Policy'
+  );
+  fireEvent.changeText(screen.getByLabelText('文件查找线索'), 'Kitchen drawer');
+  fireEvent.press(screen.getByText(zhCN['itemForm.saveAction']));
+  expect(onSubmit).toHaveBeenCalledWith(
+    expect.objectContaining({ summary: '', fileClue: 'Kitchen drawer' })
+  );
+});
+
+test('an external archive leaves unsaved item instructions visible and cannot undo the archive', async () => {
+  mockSearchParams = { id: 'draft' };
+  const base = createDefaultTrustDataSnapshot();
+  const item = {
+    id: 'draft',
+    title: 'Office',
+    kind: 'offline' as const,
+    status: 'active' as const,
+    createdAt: '',
+    updatedAt: '',
+    summary: 'Original',
+    helperIds: []
+  };
+  await saveTrustDataSnapshot({ ...base, items: [item] });
+  render(<EditItemRoute />);
+  fireEvent.changeText(await screen.findByDisplayValue('Original'), 'Unsaved');
+  await act(async () => {
+    await saveTrustDataSnapshot({
+      ...base,
+      items: [{ ...item, status: 'archived' }]
+    });
+  });
+  expect(screen.getByDisplayValue('Unsaved')).toBeTruthy();
+  fireEvent.press(screen.getByText(zhCN['itemForm.saveAction']));
+  expect(await screen.findByText(zhCN['plan.saveError'])).toBeTruthy();
+  expect((await loadTrustDataSnapshot()).items[0].status).toBe('archived');
+});
+
+test('a draft can remove a selected contact who was archived while the form was open', async () => {
+  const base = createDefaultTrustDataSnapshot();
+  const helper = {
+    id: 'draft-helper',
+    displayName: 'Alex',
+    relationship: '',
+    notes: '',
+    contactMethod: 'phone:123',
+    status: 'active' as const,
+    createdAt: '',
+    updatedAt: ''
+  };
+  await saveTrustDataSnapshot({ ...base, helpers: [helper] });
+  render(<NewItemRoute />);
+  fireEvent.changeText(
+    await screen.findByPlaceholderText(zhCN['itemForm.titlePlaceholder']),
+    'Retained draft'
+  );
+  fireEvent.press(screen.getByText('Alex'));
+  await act(async () => {
+    await saveTrustDataSnapshot({
+      ...base,
+      helpers: [{ ...helper, status: 'archived' }]
+    });
+  });
+  fireEvent.press(screen.getByText('移除已失效的联系人（1）'));
+  fireEvent.press(screen.getByText(zhCN['itemForm.saveAction']));
+  await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/items'));
+  expect((await loadTrustDataSnapshot()).items[0]).toMatchObject({
+    title: 'Retained draft',
+    helperIds: []
+  });
+});
+
+test('editing retains historical links while blocking a newly selected contact that became unavailable', async () => {
+  const base = createDefaultTrustDataSnapshot();
+  const active = {
+    id: 'new-link',
+    displayName: 'Alex',
+    relationship: '',
+    notes: '',
+    contactMethod: 'phone:123',
+    status: 'active' as const,
+    createdAt: '',
+    updatedAt: ''
+  };
+  const archived = { ...active, id: 'old-link', status: 'archived' as const };
+  const item = {
+    id: 'edit',
+    title: 'Old',
+    kind: 'offline' as const,
+    summary: 'Call office',
+    status: 'active' as const,
+    createdAt: '',
+    updatedAt: '',
+    helperIds: ['old-link', 'missing-link']
+  };
+  const seeded = { ...base, items: [item], helpers: [archived, active] };
+  mockSearchParams = { id: 'edit' };
+  await saveTrustDataSnapshot(seeded);
+  render(<EditItemRoute />);
+  fireEvent.changeText(await screen.findByDisplayValue('Old'), 'Edited');
+  fireEvent.press(screen.getByText('Alex'));
+  await act(async () => {
+    await saveTrustDataSnapshot({
+      ...seeded,
+      helpers: [archived, { ...active, status: 'archived' }]
+    });
+  });
+  fireEvent.press(screen.getByText(zhCN['itemForm.saveAction']));
+  expect(await screen.findByText(zhCN['plan.saveError'])).toBeTruthy();
+  expect((await loadTrustDataSnapshot()).items[0].helperIds).toEqual([
+    'old-link',
+    'missing-link'
+  ]);
+  fireEvent.press(screen.getByText('移除已失效的联系人（1）'));
+  fireEvent.press(screen.getByText(zhCN['itemForm.saveAction']));
+  await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/items'));
+  expect((await loadTrustDataSnapshot()).items[0]).toMatchObject({
+    title: 'Edited',
+    helperIds: ['old-link', 'missing-link']
+  });
 });

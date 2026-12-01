@@ -1,10 +1,11 @@
+import type { ReactNode } from 'react';
+
 import { type LocaleType } from '../../i18n';
 import {
   type SkinCompatibility,
   type SkinInitStatus,
   type SkinPackageState
 } from '../../skin';
-import type { ILocalTrustBackupPreview } from '../../store/trust';
 
 /**
  * 选择器中一行可选的内置皮肤数据。
@@ -31,22 +32,6 @@ export interface ISkinRuntimeStatus {
 export interface IMyScreenCopy {
   /** 屏幕标题。 */
   title: string;
-  /** 状态分区标签。 */
-  statusLabel: string;
-  /** 状态分区取值行。 */
-  statusValue: string;
-  /** 触发状态卡片标题。 */
-  triggerStateTitle: string;
-  /** 触发状态卡片摘要。 */
-  triggerStateSummary: string;
-  /** 协助人卡片标题。 */
-  helpersTitle: string;
-  /** 协助人卡片摘要。 */
-  helpersSummary: string;
-  /** 身份与安全卡片标题。 */
-  identityTitle: string;
-  /** 身份与安全卡片摘要。 */
-  identitySummary: string;
   /** 语言卡片标题。 */
   languageTitle: string;
   /** 语言卡片摘要。 */
@@ -81,10 +66,6 @@ export interface IMyScreenCopy {
   skinPackageStateReady: string;
   skinPackageStateFailed: string;
   skinPackageStateIncompatible: string;
-  /** 打开触发状态页的 CTA 文案。 */
-  openTriggerState: string;
-  /** 打开协助人管理页的 CTA 文案。 */
-  openHelpers: string;
   /** 「跟随系统」语言选项。 */
   followSystem: string;
   /** 简体中文选项。 */
@@ -93,33 +74,12 @@ export interface IMyScreenCopy {
   traditionalChinese: string;
   /** 英语选项。 */
   english: string;
-  backupTitle?: string;
-  backupSummary?: string;
-  backupLocalOnlyNotice?: string;
-  backupSensitiveNotice?: string;
-  backupExportAction?: string;
-  backupImportAction?: string;
-  backupPreviewTitle?: string;
-  backupPreviewExportedAt?: string;
-  backupPreviewItems?: string;
-  backupPreviewHelpers?: string;
-  backupPreviewTriggerOn?: string;
-  backupPreviewTriggerOff?: string;
-  backupPreviewSimulationOn?: string;
-  backupPreviewSimulationOff?: string;
-  backupReplaceWarning?: string;
-  backupConfirmImport?: string;
-  backupCancelImport?: string;
 }
 
 /**
  * `MyScreen` 的 props。
  */
 export interface IMyScreenProps {
-  /** 若提供则打开触发状态路由。 */
-  onOpenTriggerState?: () => void;
-  /** 若提供则打开本地协助人管理路由。 */
-  onOpenHelpers?: () => void;
   /** 可选本地化文案；省略时使用内置默认。 */
   copy?: IMyScreenCopy;
   /** 将语言模式切为跟随系统。 */
@@ -135,13 +95,7 @@ export interface IMyScreenProps {
   /** 当前激活的皮肤 id。 */
   activeSkinId?: string;
   skinRuntimeStatus?: ISkinRuntimeStatus;
-  backupPreview?: ILocalTrustBackupPreview | null;
-  backupStatusMessage?: string | null;
-  backupErrorMessage?: string | null;
-  onExportBackup?: () => void;
-  onImportBackup?: () => void;
-  onConfirmBackupImport?: () => void;
-  onCancelBackupImport?: () => void;
+  backupPanel?: ReactNode;
   /**
    * 按 id 激活皮肤。
    *

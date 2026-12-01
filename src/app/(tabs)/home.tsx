@@ -1,36 +1,31 @@
 import { router } from 'expo-router';
 
-import { useState, useEffect, useCallback, memo } from 'react';
+import { memo } from 'react';
 
+import { useLocalClock } from '../../appSupport/useLocalClock';
 import { useI18n } from '../../i18n';
 import { HomeScreen } from '../../pages/home/HomeScreen';
 import {
-  type ITrustDataSnapshot,
   type LocalReadinessNextAction,
   deriveLocalReadinessSummary,
-  getPreviewHomeSummary,
-  loadTrustDataSnapshot,
-  useAppStore,
-  usePreviewConfig
+  isFormalReportForLocalDay
 } from '../../store';
+import { usePlanState } from '../../store/trust/repository';
+import { scheduleStatus } from '../../store/trust/schedule';
 
 /** 预留给将来影响首页组件的深链参数。 */
 export interface IHomeRouteProps {}
 
 /**
- * 首页 Tab 路由：绑定 store、预览覆盖与本地化文案。
+ * 首页订阅已提交的预案，按本地日期展示申报与缺项。
  *
  * @returns 已 memo 的首页路由元素。
  */
 const HomeRoute = memo<IHomeRouteProps>(() => {
-  const homeSummary = useAppStore(state => state.homeSummary);
-  const [trustSnapshot, setTrustSnapshot] = useState<ITrustDataSnapshot | null>(
-    null
-  );
-
-  const { getMessage } = useI18n();
-
-  const preview = usePreviewConfig();
+  const plan = usePlanState();
+  const now = useLocalClock();
+  const { getMessage, locale } = useI18n();
+  if (!plan) return null;
 
   const copy = {
     statusLabel: getMessage('home.statusLabel'),
@@ -43,17 +38,10 @@ const HomeRoute = memo<IHomeRouteProps>(() => {
     dailyStatusCompleted: getMessage('home.dailyStatus.completed'),
     dailyStatusLastReport: getMessage('home.dailyStatus.lastReport'),
     dailyStatusNoRecord: getMessage('home.dailyStatus.noRecord'),
-    dailyStatusViewAction: getMessage('home.dailyStatus.viewAction')
+    dailyStatusViewAction: getMessage('dailyReport.primaryAction')
   };
-  const readiness = trustSnapshot
-    ? deriveLocalReadinessSummary(trustSnapshot)
-    : null;
-  const readinessCounts = readiness?.counts ?? {
-    activeItemCount: 0,
-    activeHelperCount: 0,
-    coveredItemCount: 0,
-    uncoveredItemCount: 0
-  };
+  const readiness = deriveLocalReadinessSummary(plan.snapshot);
+  const readinessCounts = readiness.counts;
   const activeItemCount = readinessCounts.activeItemCount;
   const activeHelperCount = readinessCounts.activeHelperCount;
   const readinessCopy = {
@@ -100,59 +88,80 @@ const HomeRoute = memo<IHomeRouteProps>(() => {
     }
   };
 
-  const summary = preview.enabled
-    ? getPreviewHomeSummary(preview.homeState)
-    : homeSummary;
+  const handleReadinessAction = (action: LocalReadinessNextAction) => {
+    if (action === 'create-item') {
+      router.push('/items/new');
+      return;
+    }
 
-  useEffect(() => {
-    let mounted = true;
+    if (action === 'create-helper') {
+      router.push(
+        activeHelperCount > 0
+          ? ('/helpers' as never)
+          : ('/helpers/new' as never)
+      );
+      return;
+    }
 
-    void loadTrustDataSnapshot().then(snapshot => {
-      if (mounted) {
-        setTrustSnapshot(snapshot);
-      }
-    });
+    if (action === 'review-item-assignments') {
+      router.push(
+        activeItemCount > 0 ? ('/items' as never) : ('/items/new' as never)
+      );
+      return;
+    }
 
-    return () => {
-      mounted = false;
-    };
-  }, []);
-
-  const handleReadinessAction = useCallback(
-    (action: LocalReadinessNextAction) => {
-      if (action === 'create-item') {
-        router.push('/items/new');
-        return;
-      }
-
-      if (action === 'create-helper') {
-        router.push(
-          activeHelperCount > 0
-            ? ('/helpers' as never)
-            : ('/helpers/new' as never)
-        );
-        return;
-      }
-
-      if (action === 'review-item-assignments') {
-        router.push(
-          activeItemCount > 0 ? ('/items' as never) : ('/items/new' as never)
-        );
-        return;
-      }
-
-      router.push('/my/trigger-state');
-    },
-    [activeHelperCount, activeItemCount]
-  );
-
+    router.push(
+      action === 'review-readiness'
+        ? ('/plan/rehearsal' as never)
+        : '/my/trigger-state'
+    );
+  };
+  const timing = scheduleStatus(plan, now);
+  const lastReportedAt = plan.device.lastReportedAt;
+  const isReportedToday = isFormalReportForLocalDay(lastReportedAt, now);
+  const statusText = timing.thresholdReached
+    ? getMessage('schedule.missed').replace('{count}', String(timing.missed))
+    : timing.due
+      ? getMessage('schedule.due')
+      : isReportedToday
+        ? copy.dailyStatusCompleted
+        : timing.active
+          ? getMessage('schedule.notDue')
+          : getMessage('schedule.paused');
+  const gapText = [
+    readinessCounts.uncoveredItemCount
+      ? getMessage('schedule.missingHelpers').replace(
+          '{count}',
+          String(readinessCounts.uncoveredItemCount)
+        )
+      : '',
+    readinessCounts.missingGuidanceCount
+      ? getMessage('schedule.missingGuidance').replace(
+          '{count}',
+          String(readinessCounts.missingGuidanceCount)
+        )
+      : ''
+  ]
+    .filter(Boolean)
+    .join(' · ');
   return (
     <HomeScreen
+      onReport={() => router.push('/report')}
+      statusText={statusText}
+      gapText={gapText}
+      dueText={
+        timing.dueDay
+          ? getMessage('schedule.dueDay').replace(
+              '{date}',
+              new Date(timing.dueDay + 'T12:00:00').toLocaleDateString(locale)
+            )
+          : void 0
+      }
       copy={copy}
       onReadinessAction={handleReadinessAction}
-      readiness={readiness || void 0}
+      readiness={readiness}
       readinessCopy={readinessCopy}
-      summary={summary}
+      summary={{ lastReportedAt, isReportedToday, activeItemCount }}
     />
   );
 });

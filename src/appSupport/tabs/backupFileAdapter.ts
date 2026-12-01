@@ -2,7 +2,19 @@ import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 
-import type { ILocalTrustBackupFileAdapter } from '../../store/trust';
+import type { ILocalTrustBackupFileAdapter } from '../../store/trust/backup';
+
+// The native picker copies into its DocumentPicker cache subdirectory on both platforms.
+const isPickerCopy = (uri: string): boolean => {
+  if (!FileSystem.cacheDirectory) return false;
+  const file = new URL(uri);
+  const cache = new URL('DocumentPicker/', FileSystem.cacheDirectory);
+  return (
+    file.protocol === 'file:' &&
+    file.host === cache.host &&
+    file.pathname.startsWith(cache.pathname)
+  );
+};
 
 export const createExpoBackupFileAdapter =
   (): ILocalTrustBackupFileAdapter => ({
@@ -17,15 +29,14 @@ export const createExpoBackupFileAdapter =
       const uri = `${FileSystem.documentDirectory}${fileName}`;
 
       try {
+        if (!(await Sharing.isAvailableAsync()))
+          return { ok: false, reason: 'write-failed' };
         await FileSystem.writeAsStringAsync(uri, content);
-
-        if (await Sharing.isAvailableAsync()) {
-          await Sharing.shareAsync(uri, {
-            mimeType: 'application/json',
-            dialogTitle: fileName,
-            UTI: 'public.json'
-          });
-        }
+        await Sharing.shareAsync(uri, {
+          mimeType: 'application/json',
+          dialogTitle: fileName,
+          UTI: 'public.json'
+        });
 
         return {
           ok: true,
@@ -53,10 +64,13 @@ export const createExpoBackupFileAdapter =
           };
         }
 
-        return {
-          ok: true,
-          content: await FileSystem.readAsStringAsync(picked.assets[0].uri)
-        };
+        const uri = picked.assets[0].uri;
+        try {
+          return { ok: true, content: await FileSystem.readAsStringAsync(uri) };
+        } finally {
+          if (isPickerCopy(uri))
+            await FileSystem.deleteAsync(uri, { idempotent: true });
+        }
       } catch {
         return {
           ok: false,

@@ -2,6 +2,7 @@ import { router } from 'expo-router';
 
 import { memo, useCallback } from 'react';
 
+import { usePlanCommand } from '../appSupport/usePlanCommand';
 import { useI18n } from '../i18n';
 import { ReportScreen } from '../pages/report/ReportScreen';
 import { applyFormalReport } from '../store';
@@ -15,6 +16,7 @@ export interface IReportRouteProps {}
  * @returns 已 memo 的申报路由元素。
  */
 const ReportRoute = memo<IReportRouteProps>(() => {
+  const run = usePlanCommand();
   const { getMessage } = useI18n();
 
   const copy = {
@@ -27,12 +29,19 @@ const ReportRoute = memo<IReportRouteProps>(() => {
   };
 
   const handleSubmit = useCallback(async () => {
-    await applyFormalReport(new Date().toISOString());
-    // 使用 replace 避免用户多次申报时堆叠重复的首页历史记录。
-    router.replace('/(tabs)/home');
-  }, []);
+    await run(async () => {
+      await applyFormalReport(new Date().toISOString());
+      router.replace('/(tabs)/home');
+    });
+  }, [run]);
 
-  return <ReportScreen copy={copy} onSubmit={handleSubmit} />;
+  return (
+    <ReportScreen
+      copy={copy}
+      onSubmit={handleSubmit}
+      onSkip={() => router.replace('/(tabs)/home')}
+    />
+  );
 });
 
 ReportRoute.displayName = 'ReportRoute';

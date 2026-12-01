@@ -54,7 +54,7 @@ test('derives local gaps and actions from an empty snapshot', () => {
   expect(summary.gaps).toEqual([
     'no-active-items',
     'no-active-helpers',
-    'trigger-paused-or-not-rehearsed'
+    'rule-unconfirmed'
   ]);
   expect(summary.nextActions.map(action => action.id)).toEqual([
     'create-item',
@@ -99,8 +99,9 @@ test('uses only active helpers for item assignment coverage', () => {
     ],
     triggerPolicy: {
       ...createDefaultTrustDataSnapshot().triggerPolicy,
-      missingStateEnabled: true,
-      simulationEnabled: true
+      confirmed: true,
+      missingStateEnabled: false,
+      simulationEnabled: false
     }
   });
 
@@ -119,8 +120,9 @@ test('marks readiness ready for review when local pieces are covered', () => {
     helpers: [createHelper()],
     triggerPolicy: {
       ...createDefaultTrustDataSnapshot().triggerPolicy,
-      missingStateEnabled: true,
-      simulationEnabled: true
+      confirmed: true,
+      missingStateEnabled: false,
+      simulationEnabled: false
     }
   });
 
@@ -140,8 +142,9 @@ test('does not mutate the input snapshot', () => {
     helpers: [createHelper()],
     triggerPolicy: {
       ...createDefaultTrustDataSnapshot().triggerPolicy,
-      missingStateEnabled: true,
-      simulationEnabled: true
+      confirmed: true,
+      missingStateEnabled: false,
+      simulationEnabled: false
     },
     updatedAt: NOW
   });
@@ -150,4 +153,19 @@ test('does not mutate the input snapshot', () => {
   deriveLocalReadinessSummary(snapshot);
 
   expect(JSON.stringify(snapshot)).toBe(before);
+});
+
+test('blank guidance holds back a covered plan even if an old rehearsal exists', () => {
+  const snapshot = createSnapshot({
+    items: [createItem({ summary: '  ', helperIds: ['helper-1'] })],
+    helpers: [createHelper()],
+    triggerPolicy: {
+      ...createDefaultTrustDataSnapshot().triggerPolicy,
+      confirmed: true,
+      simulationEnabled: true
+    }
+  });
+  const readiness = deriveLocalReadinessSummary(snapshot);
+  expect(readiness.status).toBe('needs-attention');
+  expect(readiness.counts.missingGuidanceCount).toBe(1);
 });

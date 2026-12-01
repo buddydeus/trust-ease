@@ -1,5 +1,4 @@
 import { fireEvent, render, screen } from '../../support/render-app';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 
 jest.mock('expo-router', () => ({
   router: {
@@ -35,7 +34,7 @@ const activeItems = [
 ];
 
 beforeEach(async () => {
-  await AsyncStorage.clear();
+  await saveTrustDataSnapshot(createDefaultTrustDataSnapshot());
   (router.push as jest.Mock).mockClear();
   (router.replace as jest.Mock).mockClear();
 });

@@ -2,6 +2,7 @@
  * 本地协助人表单：负责输入、校验和提交 payload，不直接持久化数据。
  */
 import { memo, useEffect, useState } from 'react';
+import { ScrollView } from 'react-native';
 
 import { AppScreen, BackButton } from '../../components';
 import { useI18n } from '../../i18n';
@@ -78,13 +79,8 @@ export interface IHelperFormScreenProps {
   onSubmit?: (values: IHelperFormValues) => void;
   onBack?: () => void;
   copy?: IHelperFormScreenCopy;
+  onReload?: () => void;
 }
-
-const defaultRelationshipOptions = ['家人', '朋友', '信任', '特殊'];
-const defaultContactMethodTypes: IHelperContactTypeOption[] = [
-  { type: 'phone', label: '电话' },
-  { type: 'email', label: '邮箱' }
-];
 
 const getContactTypeIcon = (type: string): string => {
   if (type === 'email') {
@@ -168,7 +164,7 @@ const trimContactMethodValue = (type: string, value: string): string => {
 };
 
 export const HelperFormScreen = memo<IHelperFormScreenProps>(
-  ({ initialValues, onSubmit, onBack, copy } = {}) => {
+  ({ initialValues, onSubmit, onBack, onReload, copy } = {}) => {
     const { getMessage } = useI18n();
     const [displayName, setDisplayName] = useState(
       initialValues?.displayName ?? ''
@@ -189,9 +185,16 @@ export const HelperFormScreen = memo<IHelperFormScreenProps>(
       null
     );
     const relationshipOptions =
-      copy?.relationshipOptions || defaultRelationshipOptions;
+      copy?.relationshipOptions ||
+      ['family', 'friend', 'trusted', 'special'].map(key =>
+        getMessage('helpers.relationship.' + key)
+      );
     const contactMethodTypes =
-      copy?.contactMethodTypes || defaultContactMethodTypes;
+      copy?.contactMethodTypes ||
+      ['phone', 'email'].map(type => ({
+        type,
+        label: getMessage('helpers.contactType.' + type)
+      }));
 
     useEffect(() => {
       setDisplayName(initialValues?.displayName ?? '');
@@ -271,195 +274,206 @@ export const HelperFormScreen = memo<IHelperFormScreenProps>(
 
     return (
       <AppScreen>
-        {onBack ? <BackButton onPress={onBack} /> : null}
-        <ScreenTitleText>
-          {copy?.title || getMessage('helpers.formTitle')}
-        </ScreenTitleText>
-        <HelperNoticeBlock>
-          <MetaMutedText>
-            {copy?.localOnlyNotice || getMessage('helpers.localOnlyNotice')}
-          </MetaMutedText>
-        </HelperNoticeBlock>
-        <HelperFormFieldCard>
-          <MetaMutedText>
-            {copy?.displayNameLabel || getMessage('helpers.displayNameLabel')}
-          </MetaMutedText>
-          <HelperFormInput
-            placeholder={
-              copy?.displayNamePlaceholder ||
-              getMessage('helpers.displayNamePlaceholder')
-            }
-            value={displayName}
-            onChangeText={setDisplayName}
-          />
-          {error === 'displayName' ? (
-            <HelperValidationText>
-              {copy?.displayNameRequired ||
-                getMessage('helpers.displayNameRequired')}
-            </HelperValidationText>
+        <ScrollView
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={{ paddingBottom: 24 }}
+        >
+          {onBack ? <BackButton onPress={onBack} /> : null}
+          <ScreenTitleText>
+            {copy?.title || getMessage('helpers.formTitle')}
+          </ScreenTitleText>
+          <HelperNoticeBlock>
+            <MetaMutedText>
+              {copy?.localOnlyNotice || getMessage('helpers.localOnlyNotice')}
+            </MetaMutedText>
+          </HelperNoticeBlock>
+          <HelperFormFieldCard>
+            <MetaMutedText>
+              {copy?.displayNameLabel || getMessage('helpers.displayNameLabel')}
+            </MetaMutedText>
+            <HelperFormInput
+              placeholder={
+                copy?.displayNamePlaceholder ||
+                getMessage('helpers.displayNamePlaceholder')
+              }
+              value={displayName}
+              onChangeText={setDisplayName}
+            />
+            {error === 'displayName' ? (
+              <HelperValidationText>
+                {copy?.displayNameRequired ||
+                  getMessage('helpers.displayNameRequired')}
+              </HelperValidationText>
+            ) : null}
+          </HelperFormFieldCard>
+          <HelperFormFieldCard>
+            <MetaMutedText>
+              {copy?.relationshipLabel ||
+                getMessage('helpers.relationshipLabel')}
+            </MetaMutedText>
+            <HelperChoiceToggle
+              accessibilityRole="button"
+              accessibilityLabel={
+                copy?.relationshipSelectPlaceholder ||
+                getMessage('helpers.relationshipSelectPlaceholder')
+              }
+              onPress={() =>
+                setRelationshipOptionsVisible(currentVisible => !currentVisible)
+              }
+            >
+              <CardTitleText>
+                {relationship ||
+                  copy?.relationshipSelectPlaceholder ||
+                  getMessage('helpers.relationshipSelectPlaceholder')}
+              </CardTitleText>
+            </HelperChoiceToggle>
+            {relationshipOptionsVisible ? (
+              <HelperChoiceList>
+                {relationshipOptions.map(option => (
+                  <HelperChoiceButton
+                    accessibilityRole="button"
+                    key={option}
+                    selected={relationship === option}
+                    onPress={() => {
+                      setRelationship(option);
+                      setRelationshipOptionsVisible(false);
+                    }}
+                  >
+                    <MetaMutedText>{option}</MetaMutedText>
+                  </HelperChoiceButton>
+                ))}
+              </HelperChoiceList>
+            ) : null}
+            <HelperFormInput
+              placeholder={
+                copy?.relationshipPlaceholder ||
+                getMessage('helpers.relationshipPlaceholder')
+              }
+              value={relationship}
+              onChangeText={setRelationship}
+            />
+          </HelperFormFieldCard>
+          <HelperFormFieldCard>
+            <MetaMutedText>
+              {copy?.contactMethodLabel ||
+                getMessage('helpers.contactMethodLabel')}
+            </MetaMutedText>
+            <HelperContactMethodBlock>
+              {contactMethods.map((method, index) => (
+                <HelperContactMethodItem key={`${index}-${method.type}`}>
+                  <HelperContactMethodRow>
+                    <HelperContactTypeButton
+                      accessibilityRole="button"
+                      accessibilityLabel={
+                        contactMethodTypes.find(
+                          typeOption => typeOption.type === method.type
+                        )?.label || method.type
+                      }
+                      selected
+                      onPress={() =>
+                        setOpenContactTypeIndex(currentIndex =>
+                          currentIndex === index ? null : index
+                        )
+                      }
+                    >
+                      <HelperContactTypeIconText>
+                        {getContactTypeIcon(method.type)}
+                      </HelperContactTypeIconText>
+                      <HelperContactTypeCaretText>⌄</HelperContactTypeCaretText>
+                    </HelperContactTypeButton>
+                    <HelperContactInput
+                      placeholder={
+                        copy?.contactMethodPlaceholder ||
+                        getMessage('helpers.contactMethodPlaceholder')
+                      }
+                      value={method.value}
+                      onChangeText={value =>
+                        updateContactMethod(index, { value })
+                      }
+                    />
+                    {contactMethods.length > 1 ? (
+                      <HelperContactActionButton
+                        accessibilityRole="button"
+                        onPress={() => removeContactMethod(index)}
+                      >
+                        <MetaMutedText>
+                          {copy?.removeContactMethodAction ||
+                            getMessage('helpers.removeContactMethodAction')}
+                        </MetaMutedText>
+                      </HelperContactActionButton>
+                    ) : null}
+                  </HelperContactMethodRow>
+                  {openContactTypeIndex === index ? (
+                    <HelperContactTypeMenu>
+                      {contactMethodTypes.map(typeOption => (
+                        <HelperContactTypeButton
+                          accessibilityRole="button"
+                          accessibilityLabel={typeOption.label}
+                          key={typeOption.type}
+                          selected={method.type === typeOption.type}
+                          onPress={() => {
+                            updateContactMethod(index, {
+                              type: typeOption.type
+                            });
+                            setOpenContactTypeIndex(null);
+                          }}
+                        >
+                          <MetaMutedText>{typeOption.label}</MetaMutedText>
+                        </HelperContactTypeButton>
+                      ))}
+                    </HelperContactTypeMenu>
+                  ) : null}
+                </HelperContactMethodItem>
+              ))}
+            </HelperContactMethodBlock>
+            <HelperContactActionRow>
+              <HelperContactActionButton
+                accessibilityRole="button"
+                onPress={addContactMethod}
+              >
+                <MetaMutedText>
+                  {copy?.addContactMethodAction ||
+                    getMessage('helpers.addContactMethodAction')}
+                </MetaMutedText>
+              </HelperContactActionButton>
+            </HelperContactActionRow>
+            {error === 'contactMethod' ? (
+              <HelperValidationText>
+                {copy?.contactMethodRequired ||
+                  getMessage('helpers.contactMethodRequired')}
+              </HelperValidationText>
+            ) : null}
+          </HelperFormFieldCard>
+          <HelperFormFieldCard>
+            <MetaMutedText>
+              {copy?.notesLabel || getMessage('helpers.notesLabel')}
+            </MetaMutedText>
+            <HelperNotesInput
+              multiline
+              placeholder={
+                copy?.notesPlaceholder || getMessage('helpers.notesPlaceholder')
+              }
+              value={notes}
+              onChangeText={setNotes}
+            />
+          </HelperFormFieldCard>
+          {onReload ? (
+            <HelperChoiceToggle accessibilityRole="button" onPress={onReload}>
+              <CardTitleText>{getMessage('helpers.reload')}</CardTitleText>
+            </HelperChoiceToggle>
           ) : null}
-        </HelperFormFieldCard>
-        <HelperFormFieldCard>
-          <MetaMutedText>
-            {copy?.relationshipLabel || getMessage('helpers.relationshipLabel')}
-          </MetaMutedText>
-          <HelperChoiceToggle
+          <HelperSaveButton
             accessibilityRole="button"
             accessibilityLabel={
-              copy?.relationshipSelectPlaceholder ||
-              getMessage('helpers.relationshipSelectPlaceholder')
+              copy?.saveAction || getMessage('helpers.saveAction')
             }
-            onPress={() =>
-              setRelationshipOptionsVisible(currentVisible => !currentVisible)
-            }
+            onPress={handleSubmit}
           >
-            <CardTitleText>
-              {relationship ||
-                copy?.relationshipSelectPlaceholder ||
-                getMessage('helpers.relationshipSelectPlaceholder')}
-            </CardTitleText>
-          </HelperChoiceToggle>
-          {relationshipOptionsVisible ? (
-            <HelperChoiceList>
-              {relationshipOptions.map(option => (
-                <HelperChoiceButton
-                  accessibilityRole="button"
-                  key={option}
-                  selected={relationship === option}
-                  onPress={() => {
-                    setRelationship(option);
-                    setRelationshipOptionsVisible(false);
-                  }}
-                >
-                  <MetaMutedText>{option}</MetaMutedText>
-                </HelperChoiceButton>
-              ))}
-            </HelperChoiceList>
-          ) : null}
-          <HelperFormInput
-            placeholder={
-              copy?.relationshipPlaceholder ||
-              getMessage('helpers.relationshipPlaceholder')
-            }
-            value={relationship}
-            onChangeText={setRelationship}
-          />
-        </HelperFormFieldCard>
-        <HelperFormFieldCard>
-          <MetaMutedText>
-            {copy?.contactMethodLabel ||
-              getMessage('helpers.contactMethodLabel')}
-          </MetaMutedText>
-          <HelperContactMethodBlock>
-            {contactMethods.map((method, index) => (
-              <HelperContactMethodItem key={`${index}-${method.type}`}>
-                <HelperContactMethodRow>
-                  <HelperContactTypeButton
-                    accessibilityRole="button"
-                    accessibilityLabel={
-                      contactMethodTypes.find(
-                        typeOption => typeOption.type === method.type
-                      )?.label || method.type
-                    }
-                    selected
-                    onPress={() =>
-                      setOpenContactTypeIndex(currentIndex =>
-                        currentIndex === index ? null : index
-                      )
-                    }
-                  >
-                    <HelperContactTypeIconText>
-                      {getContactTypeIcon(method.type)}
-                    </HelperContactTypeIconText>
-                    <HelperContactTypeCaretText>⌄</HelperContactTypeCaretText>
-                  </HelperContactTypeButton>
-                  <HelperContactInput
-                    placeholder={
-                      copy?.contactMethodPlaceholder ||
-                      getMessage('helpers.contactMethodPlaceholder')
-                    }
-                    value={method.value}
-                    onChangeText={value =>
-                      updateContactMethod(index, { value })
-                    }
-                  />
-                  {contactMethods.length > 1 ? (
-                    <HelperContactActionButton
-                      accessibilityRole="button"
-                      onPress={() => removeContactMethod(index)}
-                    >
-                      <MetaMutedText>
-                        {copy?.removeContactMethodAction ||
-                          getMessage('helpers.removeContactMethodAction')}
-                      </MetaMutedText>
-                    </HelperContactActionButton>
-                  ) : null}
-                </HelperContactMethodRow>
-                {openContactTypeIndex === index ? (
-                  <HelperContactTypeMenu>
-                    {contactMethodTypes.map(typeOption => (
-                      <HelperContactTypeButton
-                        accessibilityRole="button"
-                        accessibilityLabel={typeOption.label}
-                        key={typeOption.type}
-                        selected={method.type === typeOption.type}
-                        onPress={() => {
-                          updateContactMethod(index, {
-                            type: typeOption.type
-                          });
-                          setOpenContactTypeIndex(null);
-                        }}
-                      >
-                        <MetaMutedText>{typeOption.label}</MetaMutedText>
-                      </HelperContactTypeButton>
-                    ))}
-                  </HelperContactTypeMenu>
-                ) : null}
-              </HelperContactMethodItem>
-            ))}
-          </HelperContactMethodBlock>
-          <HelperContactActionRow>
-            <HelperContactActionButton
-              accessibilityRole="button"
-              onPress={addContactMethod}
-            >
-              <MetaMutedText>
-                {copy?.addContactMethodAction ||
-                  getMessage('helpers.addContactMethodAction')}
-              </MetaMutedText>
-            </HelperContactActionButton>
-          </HelperContactActionRow>
-          {error === 'contactMethod' ? (
-            <HelperValidationText>
-              {copy?.contactMethodRequired ||
-                getMessage('helpers.contactMethodRequired')}
-            </HelperValidationText>
-          ) : null}
-        </HelperFormFieldCard>
-        <HelperFormFieldCard>
-          <MetaMutedText>
-            {copy?.notesLabel || getMessage('helpers.notesLabel')}
-          </MetaMutedText>
-          <HelperNotesInput
-            multiline
-            placeholder={
-              copy?.notesPlaceholder || getMessage('helpers.notesPlaceholder')
-            }
-            value={notes}
-            onChangeText={setNotes}
-          />
-        </HelperFormFieldCard>
-        <HelperSaveButton
-          accessibilityRole="button"
-          accessibilityLabel={
-            copy?.saveAction || getMessage('helpers.saveAction')
-          }
-          onPress={handleSubmit}
-        >
-          <PrimaryOnAccentLabel>
-            {copy?.saveAction || getMessage('helpers.saveAction')}
-          </PrimaryOnAccentLabel>
-        </HelperSaveButton>
+            <PrimaryOnAccentLabel>
+              {copy?.saveAction || getMessage('helpers.saveAction')}
+            </PrimaryOnAccentLabel>
+          </HelperSaveButton>
+        </ScrollView>
       </AppScreen>
     );
   }

@@ -1,6 +1,5 @@
 import { create, type StoreApi, type UseBoundStore } from 'zustand';
 
-import { defaultHomeSummary, type HomeSummary } from '../constants';
 import { LocaleType, type LocaleMode } from '../i18n/types';
 import {
   appSkinConfig,
@@ -22,8 +21,6 @@ const defaultSkinPackageStates: Record<string, SkinPackageState> = {
  * 在同一快照上读写，避免层层透传 props。
  */
 export interface AppState {
-  /** 首页英雄区数字与申报相关标志。 */
-  homeSummary: HomeSummary;
   /** 最近一次手动选择的语言，与 `localeMode` 配合使用。 */
   locale: LocaleType;
   /** `locale` 是否跟随系统。 */
@@ -86,13 +83,6 @@ export interface AppState {
    * @returns void
    */
   setSkinInitStatus: (status: SkinInitStatus, usedFallback?: boolean) => void;
-  /**
-   * 标记当日正式申报已完成。
-   *
-   * @param reportedAt - 写入 `lastReportedAt` 的 ISO 时间戳。
-   * @returns void
-   */
-  applyFormalReport: (reportedAt: string) => void;
 }
 
 /**
@@ -102,7 +92,6 @@ export interface AppState {
  */
 export const useAppStore: UseBoundStore<StoreApi<AppState>> = create<AppState>(
   set => ({
-    homeSummary: { ...defaultHomeSummary },
     locale: LocaleType.ZH_CN,
     localeMode: 'system',
     selectedSkinId: appSkinConfig.defaultSkinId,
@@ -131,14 +120,6 @@ export const useAppStore: UseBoundStore<StoreApi<AppState>> = create<AppState>(
       set({
         skinInitStatus,
         skinInitUsedFallback
-      }),
-    applyFormalReport: reportedAt =>
-      set(state => ({
-        homeSummary: {
-          ...state.homeSummary,
-          isReportedToday: true,
-          lastReportedAt: reportedAt
-        }
-      }))
+      })
   })
 );

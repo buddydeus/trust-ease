@@ -63,10 +63,9 @@ export const HomeDailyMetaText = styled(AppText)`
 `;
 
 export const HomeStatusCta = styled(Pressable)`
-  position: absolute;
-  top: 24px;
-  right: 14px;
-  min-height: 36px;
+  align-self: flex-start;
+  margin-top: 12px;
+  min-height: 44px;
   justify-content: center;
   border-width: 1px;
   border-color: ${p => p.theme.color.border};

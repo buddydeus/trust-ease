@@ -34,8 +34,10 @@ test('runtime thumbs script exports the real web bundle and opens the exported e
   expect(source).toContain("require('@playwright/test')");
   expect(source).toContain('chromium.launch');
   expect(source).toContain('page.screenshot');
-  expect(source).toContain('page.route');
-  expect(source).not.toContain('createServer');
+  expect(source).toContain('createServer');
+  expect(source).toContain('application/wasm');
+  expect(source).toContain('Cross-Origin-Opener-Policy');
+  expect(source).toContain('crossOriginIsolated');
 });
 
 test('runtime thumbs wrap Windows cmd scripts through cmd.exe', () => {

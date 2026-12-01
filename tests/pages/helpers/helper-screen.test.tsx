@@ -1,10 +1,15 @@
 import { fireEvent, render, screen, waitFor } from '../../support/render-app';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { act } from '@testing-library/react-native';
+import { useCommandFeedback } from '../../../src/appSupport/usePlanCommand';
+import { changePlan } from '../../../src/store/trust/repository';
 
 let mockSearchParams: Record<string, string> = {};
 
+jest.mock('expo-crypto', () => ({ randomUUID: () => 'unique-contact' }));
+
 jest.mock('expo-router', () => ({
   router: {
+    canGoBack: jest.fn(() => false),
     back: jest.fn(),
     push: jest.fn(),
     replace: jest.fn()
@@ -73,7 +78,8 @@ const activeHelpers = [
 
 beforeEach(async () => {
   mockSearchParams = {};
-  await AsyncStorage.clear();
+  await saveTrustDataSnapshot(createDefaultTrustDataSnapshot());
+  (router.canGoBack as jest.Mock).mockReturnValue(false);
   (router.back as jest.Mock).mockClear();
   (router.push as jest.Mock).mockClear();
   (router.replace as jest.Mock).mockClear();
@@ -380,6 +386,7 @@ test('edit helper route preloads and updates an existing helper', async () => {
   fireEvent.changeText(await screen.findByDisplayValue('旧姓名'), '新姓名');
   fireEvent.press(screen.getByRole('button', { name: '保存' }));
 
+  await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/helpers'));
   const stored = await loadTrustDataSnapshot();
   expect(stored.helpers[0]).toMatchObject({
     id: 'helper-active',
@@ -398,7 +405,7 @@ test('edit helper route preloads and updates an existing helper', async () => {
   expect(router.replace).toHaveBeenCalledWith('/helpers');
 });
 
-test('helpers route deletes local helpers from the active list', async () => {
+test('helpers route archives local helpers from the active list', async () => {
   await saveTrustDataSnapshot({
     ...createDefaultTrustDataSnapshot(),
     helpers: [
@@ -418,9 +425,70 @@ test('helpers route deletes local helpers from the active list', async () => {
   render(<HelpersRoute />);
 
   expect(await screen.findByText('可删除协助人')).toBeTruthy();
-  fireEvent.press(screen.getByText('删除'));
+  fireEvent.press(screen.getByText('归档'));
 
   expect(await screen.findByText('还没有协助人')).toBeTruthy();
   const stored = await loadTrustDataSnapshot();
   expect(stored.helpers[0].status).toBe('archived');
+});
+
+test('concurrent changes do not erase a contact draft before an explicit reload', async () => {
+  const helper = {
+    ...activeHelpers[0],
+    status: 'active' as const,
+    createdAt: '',
+    updatedAt: ''
+  };
+  mockSearchParams = { id: helper.id };
+  await saveTrustDataSnapshot({
+    ...createDefaultTrustDataSnapshot(),
+    helpers: [helper]
+  });
+  render(<EditHelperRoute />);
+  fireEvent.changeText(
+    await screen.findByDisplayValue(helper.displayName),
+    'Draft name'
+  );
+  await act(async () => {
+    await changePlan(state => ({
+      ...state,
+      snapshot: {
+        ...state.snapshot,
+        helpers: [{ ...helper, displayName: 'Other editor' }]
+      }
+    }));
+  });
+  fireEvent.press(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(useCommandFeedback.getState().message).toBe('stale')
+  );
+  expect(screen.getByDisplayValue('Draft name')).toBeTruthy();
+  expect((await loadTrustDataSnapshot()).helpers[0].displayName).toBe(
+    'Other editor'
+  );
+  fireEvent.press(screen.getByText('重新载入联系人'));
+  expect(screen.getByDisplayValue('Other editor')).toBeTruthy();
+});
+test('new contacts return to the mounted item draft when it is on the navigation stack', async () => {
+  (router.canGoBack as jest.Mock).mockReturnValue(true);
+  mockSearchParams = { returnTo: '/items/new' };
+  render(<NewHelperRoute />);
+  fireEvent.changeText(
+    screen.getByPlaceholderText('例如：林杉'),
+    'Test helper'
+  );
+  fireEvent.changeText(
+    screen.getByPlaceholderText('电话、邮箱或其他方式'),
+    '111'
+  );
+  fireEvent.press(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() => expect(router.back).toHaveBeenCalledTimes(1));
+  expect(router.replace).not.toHaveBeenCalled();
+});
+
+test('cancelling a directly opened contact form returns to the item', () => {
+  mockSearchParams = { returnTo: '/items/draft' };
+  render(<NewHelperRoute />);
+  fireEvent.press(screen.getByRole('button', { name: '返回' }));
+  expect(router.replace).toHaveBeenCalledWith('/items/draft');
 });

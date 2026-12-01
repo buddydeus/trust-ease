@@ -1,0 +1,16 @@
+{
+  "platforms": [
+    "apple",
+    "android"
+  ],
+  "apple": {
+    "modules": [
+      "BackupKeyDerivationModule"
+    ]
+  },
+  "android": {
+    "modules": [
+      "expo.modules.backupkeyderivation.BackupKeyDerivationModule"
+    ]
+  }
+}

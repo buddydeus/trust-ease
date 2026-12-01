@@ -2,9 +2,10 @@ import { router } from 'expo-router';
 
 import { memo, useCallback } from 'react';
 
+import { usePlanCommand } from '../appSupport/usePlanCommand';
 import { useI18n } from '../i18n';
 import { WelcomeScreen } from '../pages/welcome/WelcomeScreen';
-import { applyFormalReport, saveHasSeenWelcome } from '../store';
+import { applyFormalReport } from '../store';
 
 /** 预留给将来路由自有 props（如分析 id、深链参数等）。 */
 export interface IWelcomeRouteProps {}
@@ -15,6 +16,7 @@ export interface IWelcomeRouteProps {}
  * @returns 已 memo 的欢迎路由元素。
  */
 const WelcomeRoute = memo<IWelcomeRouteProps>(() => {
+  const run = usePlanCommand();
   const { getMessage } = useI18n();
 
   const copy = {
@@ -35,12 +37,11 @@ const WelcomeRoute = memo<IWelcomeRouteProps>(() => {
   const handleStart = useCallback(async () => {
     const reportedAt = new Date().toISOString();
 
-    await saveHasSeenWelcome(true);
-
-    await applyFormalReport(reportedAt);
-
-    router.replace('/(tabs)/home');
-  }, []);
+    await run(async () => {
+      await applyFormalReport(reportedAt, true);
+      router.replace('/(tabs)/home');
+    });
+  }, [run]);
 
   return <WelcomeScreen copy={copy} onStart={handleStart} />;
 });

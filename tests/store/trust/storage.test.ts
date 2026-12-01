@@ -1,5 +1,3 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
-
 import {
   TRUST_DATA_SCHEMA_VERSION,
   clearTrustDataSnapshot,
@@ -11,8 +9,6 @@ import {
   saveTrustDataSnapshot
 } from '../../../src/store/trust';
 import type { ITrustDataSnapshot } from '../../../src/store/trust';
-
-const STORAGE_KEY = 'trust-ease:trust-data:v1';
 
 const createValidSnapshot = (): ITrustDataSnapshot => ({
   schemaVersion: TRUST_DATA_SCHEMA_VERSION,
@@ -81,35 +77,9 @@ const createValidSnapshot = (): ITrustDataSnapshot => ({
 });
 
 describe('local trust data storage', () => {
-  beforeEach(async () => {
-    await AsyncStorage.clear();
-  });
+  beforeEach(clearTrustDataSnapshot);
 
   test('returns a complete default snapshot when storage is empty', async () => {
-    await expect(loadTrustDataSnapshot()).resolves.toEqual(
-      createDefaultTrustDataSnapshot()
-    );
-  });
-
-  test('returns a default snapshot for malformed JSON without throwing', async () => {
-    await AsyncStorage.setItem(STORAGE_KEY, '{not-json');
-
-    await expect(loadTrustDataSnapshot()).resolves.toEqual(
-      createDefaultTrustDataSnapshot()
-    );
-  });
-
-  test('returns a default snapshot for structurally invalid storage', async () => {
-    await AsyncStorage.setItem(
-      STORAGE_KEY,
-      JSON.stringify({
-        schemaVersion: TRUST_DATA_SCHEMA_VERSION,
-        items: 'not-an-array',
-        helpers: [],
-        triggerPolicy: {}
-      })
-    );
-
     await expect(loadTrustDataSnapshot()).resolves.toEqual(
       createDefaultTrustDataSnapshot()
     );
@@ -121,20 +91,6 @@ describe('local trust data storage', () => {
     await saveTrustDataSnapshot(snapshot);
 
     await expect(loadTrustDataSnapshot()).resolves.toEqual(snapshot);
-  });
-
-  test('returns a default snapshot for unsupported future versions', async () => {
-    await AsyncStorage.setItem(
-      STORAGE_KEY,
-      JSON.stringify({
-        ...createValidSnapshot(),
-        schemaVersion: TRUST_DATA_SCHEMA_VERSION + 1
-      })
-    );
-
-    await expect(loadTrustDataSnapshot()).resolves.toEqual(
-      createDefaultTrustDataSnapshot()
-    );
   });
 
   test('filters active and archived records without mutating the snapshot', () => {

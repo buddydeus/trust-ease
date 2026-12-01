@@ -1,15 +1,9 @@
 import React from 'react';
-import { render, screen, waitFor } from '../support/render-app';
+import { render, screen } from '../support/render-app';
 
-jest.mock('../../src/store', () => {
-  const actual =
-    jest.requireActual<typeof import('../../src/store')>('../../src/store');
-  return {
-    ...actual,
-    loadFormalReportState: jest.fn(),
-    loadHasSeenWelcome: jest.fn()
-  };
-});
+jest.mock('../../src/store/trust/repository', () => ({
+  usePlanState: jest.fn()
+}));
 
 jest.mock('expo-router', () => ({
   Redirect: ({ href }: { href: string }) => {
@@ -18,51 +12,35 @@ jest.mock('expo-router', () => ({
   }
 }));
 
-import { loadFormalReportState, loadHasSeenWelcome } from '../../src/store';
+import { usePlanState } from '../../src/store/trust/repository';
+import { createDefaultTrustDataSnapshot } from '../../src/store/trust/defaults';
 import IndexRoute from '../../src/app/index';
 
-beforeEach(() => {
-  (loadFormalReportState as jest.Mock).mockReset();
-  (loadHasSeenWelcome as jest.Mock).mockReset();
-});
-
-test('redirects first launch to welcome', async () => {
-  (loadHasSeenWelcome as jest.Mock).mockResolvedValue(false);
-
-  render(<IndexRoute />);
-
-  await waitFor(() => {
-    expect(screen.getByText('/welcome')).toBeTruthy();
-  });
-  expect(loadFormalReportState).not.toHaveBeenCalled();
-});
-
-test('redirects returning launch to report when today is not reported', async () => {
-  (loadHasSeenWelcome as jest.Mock).mockResolvedValue(true);
-  (loadFormalReportState as jest.Mock).mockResolvedValue({
-    isReportedToday: false,
-    lastReportedAt: null
-  });
-
-  render(<IndexRoute />);
-
-  await waitFor(() => {
-    expect(screen.getByText('/report')).toBeTruthy();
-  });
-  expect(loadFormalReportState).toHaveBeenCalledTimes(1);
-});
-
-test('redirects returning launch to home when today is already reported', async () => {
-  (loadHasSeenWelcome as jest.Mock).mockResolvedValue(true);
-  (loadFormalReportState as jest.Mock).mockResolvedValue({
-    isReportedToday: true,
-    lastReportedAt: '2026-06-15T09:30:00.000Z'
-  });
-
-  render(<IndexRoute />);
-
-  await waitFor(() => {
-    expect(screen.getByText('/(tabs)/home')).toBeTruthy();
-  });
-  expect(loadFormalReportState).toHaveBeenCalledTimes(1);
-});
+test.each([
+  [false, false, null, '/welcome'],
+  [true, false, null, '/(tabs)/home'],
+  [true, true, '2026-06-15', '/(tabs)/home'],
+  [true, true, '2026-06-12', '/report']
+] as const)(
+  'routes welcome=%s enabled=%s anchor=%s to %s',
+  (seen, enabled, anchorDay, href) => {
+    jest.useFakeTimers().setSystemTime(new Date(2026, 5, 15, 12));
+    try {
+      const snapshot = createDefaultTrustDataSnapshot();
+      Object.assign(snapshot.triggerPolicy, {
+        confirmed: enabled,
+        missingStateEnabled: enabled,
+        checkInIntervalDays: 3
+      });
+      jest.mocked(usePlanState).mockReturnValue({
+        snapshot,
+        revision: 1,
+        device: { hasSeenWelcome: seen, lastReportedAt: null, anchorDay }
+      });
+      render(<IndexRoute />);
+      expect(screen.getByText(href)).toBeTruthy();
+    } finally {
+      jest.useRealTimers();
+    }
+  }
+);

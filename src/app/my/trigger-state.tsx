@@ -1,127 +1,51 @@
-import { router } from 'expo-router';
+import { memo, useRef } from 'react';
 
-import { memo, useEffect, useState } from 'react';
-
-import { useI18n } from '../../i18n';
+import { returnFromPlanScreen } from '../../appSupport/returnFromPlanScreen';
+import { TriggerStateScreen } from '../../pages/trigger-state/TriggerStateScreen';
 import {
-  type ITriggerStateScreenCopy,
-  type ITriggerStateScreenViewModel,
-  TriggerStateScreen
-} from '../../pages/trigger-state/TriggerStateScreen';
-import {
-  type ITrustDataSnapshot,
-  deriveTriggerSimulationStatus,
-  loadTrustDataSnapshot,
-  pauseTriggerPolicy,
-  resetTriggerSimulation,
-  resumeTriggerPolicy,
-  saveTrustDataSnapshot,
-  startTriggerSimulation
-} from '../../store/trust';
+  changePlan,
+  usePlanState,
+  type IPlanState
+} from '../../store/trust/repository';
+import { confirmRule, setReminders } from '../../store/trust/schedule';
 
-export interface ITriggerStateRouteProps {}
-
-const createViewModel = (
-  snapshot: ITrustDataSnapshot
-): ITriggerStateScreenViewModel => {
-  const { triggerPolicy } = snapshot;
-  const status = deriveTriggerSimulationStatus(triggerPolicy, {
-    simulatedMissedCheckIns: triggerPolicy.simulationEnabled
-      ? triggerPolicy.missedCheckInThreshold
-      : 0
-  });
-
-  return {
-    checkInIntervalDays: triggerPolicy.checkInIntervalDays,
-    missedCheckInThreshold: triggerPolicy.missedCheckInThreshold,
-    missingStateEnabled: triggerPolicy.missingStateEnabled,
-    simulationEnabled: triggerPolicy.simulationEnabled,
-    status: status.status,
-    nextAction: status.nextAction,
-    isLocalOnly: status.isLocalOnly
+interface IRuleEditorProps {
+  plan: IPlanState;
+}
+const RuleEditor = memo<IRuleEditorProps>(({ plan }) => {
+  const editRevision = useRef(plan.revision);
+  const confirm = async (days: number, threshold: number, enable: boolean) => {
+    const now = new Date();
+    const committed = await changePlan(current => {
+      const updated = confirmRule(current, days, threshold, now);
+      return enable ? setReminders(updated, true, now) : updated;
+    }, editRevision.current);
+    editRevision.current = committed.revision;
   };
-};
-
-const TriggerStateRoute = memo<ITriggerStateRouteProps>(() => {
-  const { getMessage } = useI18n();
-  const [snapshot, setSnapshot] = useState<ITrustDataSnapshot | null>(null);
-
-  const copy: ITriggerStateScreenCopy = {
-    title: getMessage('triggerState.title'),
-    policySummary: getMessage('triggerState.policySummary'),
-    checkInIntervalLabel: getMessage('triggerState.checkInIntervalLabel'),
-    missedThresholdLabel: getMessage('triggerState.missedThresholdLabel'),
-    statusLabel: getMessage('triggerState.statusLabel'),
-    nextActionLabel: getMessage('triggerState.nextActionLabel'),
-    localOnlyNotice: getMessage('triggerState.localOnlyNotice'),
-    actionRehearse: getMessage('triggerState.action.rehearse'),
-    actionPause: getMessage('triggerState.action.pause'),
-    actionResume: getMessage('triggerState.action.resume'),
-    actionReset: getMessage('triggerState.action.reset'),
-    statusNormal: getMessage('triggerState.status.normal'),
-    statusPaused: getMessage('triggerState.status.paused'),
-    statusWarning: getMessage('triggerState.status.warning'),
-    statusWaitingConfirmation: getMessage(
-      'triggerState.status.waiting-confirmation'
-    ),
-    statusSimulatedReview: getMessage('triggerState.status.simulated-review'),
-    nextActionResume: getMessage('triggerState.nextAction.resume'),
-    nextActionRunRehearsal: getMessage('triggerState.nextAction.run-rehearsal'),
-    nextActionConfirmOrPause: getMessage(
-      'triggerState.nextAction.confirm-or-pause'
-    ),
-    nextActionReviewBeforeAnyEscalation: getMessage(
-      'triggerState.nextAction.review-before-any-escalation'
-    ),
-    nextActionResetRehearsal: getMessage(
-      'triggerState.nextAction.reset-rehearsal'
-    )
+  const toggle = async (enabled: boolean) => {
+    const committed = await changePlan(
+      current => setReminders(current, enabled, new Date()),
+      plan.revision
+    );
+    editRevision.current = committed.revision;
   };
-
-  useEffect(() => {
-    let mounted = true;
-
-    loadTrustDataSnapshot().then(loadedSnapshot => {
-      if (mounted) {
-        setSnapshot(loadedSnapshot);
-      }
-    });
-
-    return () => {
-      mounted = false;
-    };
-  }, []);
-
-  const applySnapshotMutation = async (
-    mutate: (
-      currentSnapshot: ITrustDataSnapshot,
-      now: string
-    ) => { ok: true; snapshot: ITrustDataSnapshot } | { ok: false }
-  ) => {
-    const currentSnapshot = snapshot || (await loadTrustDataSnapshot());
-    const result = mutate(currentSnapshot, new Date().toISOString());
-
-    if (!result.ok) {
-      return;
-    }
-
-    await saveTrustDataSnapshot(result.snapshot);
-    setSnapshot(result.snapshot);
-  };
-
   return (
     <TriggerStateScreen
-      copy={copy}
-      viewModel={snapshot ? createViewModel(snapshot) : void 0}
-      onBack={() => router.back()}
-      onPause={() => applySnapshotMutation(pauseTriggerPolicy)}
-      onResetSimulation={() => applySnapshotMutation(resetTriggerSimulation)}
-      onResume={() => applySnapshotMutation(resumeTriggerPolicy)}
-      onStartSimulation={() => applySnapshotMutation(startTriggerSimulation)}
+      policy={plan.snapshot.triggerPolicy}
+      onEdit={() => {
+        editRevision.current = plan.revision;
+      }}
+      onConfirm={confirm}
+      onToggle={toggle}
+      onBack={() => returnFromPlanScreen('/items')}
     />
   );
 });
+RuleEditor.displayName = 'RuleEditor';
 
+const TriggerStateRoute = memo(() => {
+  const plan = usePlanState();
+  return plan ? <RuleEditor plan={plan} /> : null;
+});
 TriggerStateRoute.displayName = 'TriggerStateRoute';
-
 export default TriggerStateRoute;

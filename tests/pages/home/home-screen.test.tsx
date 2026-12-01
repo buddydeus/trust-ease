@@ -26,9 +26,7 @@ test('renders the calm daily-safe home summary without next-check-in copy', () =
   render(
     <HomeScreen
       summary={{
-        streakDays: 128,
-        offlineItemCount: 3,
-        onlineItemCount: 3,
+        activeItemCount: 3,
         isReportedToday: true,
         lastReportedAt: '2026-05-05T09:30:00.000Z'
       }}
@@ -67,9 +65,7 @@ test('renders advisory local readiness summary and actions from props', () => {
   render(
     <HomeScreen
       summary={{
-        streakDays: 128,
-        offlineItemCount: 3,
-        onlineItemCount: 3,
+        activeItemCount: 3,
         isReportedToday: true,
         lastReportedAt: '2026-05-05T09:30:00.000Z'
       }}
@@ -129,19 +125,15 @@ test('renders advisory local readiness summary and actions from props', () => {
   expect(onReadinessAction).toHaveBeenCalledWith('create-item');
 });
 
-test('home route reads the seeded summary from the store', async () => {
+test('home route reads a paused plan and its actual counts', async () => {
   render(<HomeRoute />);
-
   expect(screen.getByText(zhCN['home.statusLabel'])).toBeTruthy();
+  expect(screen.getAllByText(zhCN['schedule.paused']).length).toBeGreaterThan(
+    0
+  );
   expect(
-    screen.getAllByText(zhCN['home.dailyStatus.pending']).length
-  ).toBeGreaterThan(0);
-  expect(screen.getByText(zhCN['home.offlineLabel'])).toBeTruthy();
-  expect(screen.getByText(zhCN['home.onlineLabel'])).toBeTruthy();
-  expect(
-    screen.getByText(zhCN['home.quick.itemsRecorded'].replace('{count}', '3'))
+    screen.getByText(zhCN['home.readiness.count.items'].replace('{count}', '0'))
   ).toBeTruthy();
-
   await waitFor(() => {
     expect(screen.getByText(zhCN['home.readiness.heading'])).toBeTruthy();
   });
@@ -184,8 +176,9 @@ test('home route renders readiness from local trust data and maps actions', asyn
     triggerPolicy: {
       missedCheckInThreshold: 3,
       checkInIntervalDays: 1,
-      missingStateEnabled: true,
-      simulationEnabled: true,
+      confirmed: true,
+      missingStateEnabled: false,
+      simulationEnabled: false,
       updatedAt: '2026-06-05T08:00:00.000Z'
     },
     updatedAt: '2026-06-05T08:00:00.000Z'
@@ -194,7 +187,7 @@ test('home route renders readiness from local trust data and maps actions', asyn
   render(<HomeRoute />);
 
   await waitFor(() => {
-    expect(screen.getByText('可以做一次本地复核')).toBeTruthy();
+    expect(screen.getByText('已准备好')).toBeTruthy();
   });
 
   expect(screen.getByText('1 项重要事项')).toBeTruthy();
@@ -208,7 +201,7 @@ test('home route renders readiness from local trust data and maps actions', asyn
   expect(router.push).toHaveBeenCalledWith('/helpers');
 
   (router.push as jest.Mock).mockClear();
-  fireEvent.press(screen.getByText('查看摘要'));
+  fireEvent.press(screen.getByText('开始本机演练'));
 
-  expect(router.push).toHaveBeenCalledWith('/my/trigger-state');
+  expect(router.push).toHaveBeenCalledWith('/plan/rehearsal');
 });

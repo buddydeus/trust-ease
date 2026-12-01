@@ -5,6 +5,7 @@
 
 ## 文档入口
 
+- [本期确认需求](../TK-20261201-trust-ease-refactor/requirement.md) · [本期技术方案](../TK-20261201-trust-ease-refactor/proposal.md)
 - [项目需求](./project-requirements.md)
 - [项目技术方案](./technical-solution.md)
 - [项目设计需求](./design-requirements.md)
